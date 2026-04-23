@@ -6,7 +6,8 @@ Project-specific configuration lives in `.mastermind/`.
 ---
 
 ## Quick Start
-
+###Setup
+Add it as a subrepo to your project under .github
 ### Start a workflow session
 
 Open GitHub Copilot Chat and attach the starter prompt:
