@@ -1,0 +1,16 @@
+﻿{
+    "timestamp":  "2026-04-23T14:25:56.2766647+02:00",
+    "operation":  "rag-refresh",
+    "iteration_id":  "2026-04-23-requirement-capture-ps-history-feature",
+    "output_mode":  "quiet",
+    "exception_message":  "RAG stale entries detected: 58",
+    "changed_paths_count":  4,
+    "changed_paths_preview":  [
+                                  ".mastermind/workflow-metrics-log.csv",
+                                  ".mastermind/workflow-summary-log.csv",
+                                  "requirement-capture.jsonl",
+                                  "powershell-execution-history.jsonl"
+                              ],
+    "validator_mode":  "validate",
+    "build_mode":  "incremental"
+}

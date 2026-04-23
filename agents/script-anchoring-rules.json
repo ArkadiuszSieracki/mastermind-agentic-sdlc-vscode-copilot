@@ -1,0 +1,135 @@
+[
+  {
+    "name": "powershell-runner-core",
+    "pattern": "^\\.github/agents/invoke-isolated-powershell(?:-helpers|-worker|-detached)?\\.ps1$",
+    "pipeline_stage": "preflight",
+    "skills": ["powershell-executor", "powershell-strict-mode"]
+  },
+  {
+    "name": "powershell-contract-preflight",
+    "pattern": "^\\.github/agents/preflight(?:/preflight-workflow-pwsh-observability-gate)?-powershell-instruction\\.ps1$|^\\.github/agents/preflight/preflight-workflow-pwsh-observability-gate\\.ps1$",
+    "pipeline_stage": "preflight",
+    "skills": [
+      "powershell-executor",
+      "powershell-strict-mode",
+      "workflow-security-gate"
+    ]
+  },
+  {
+    "name": "workflow-preflight-gates",
+    "pattern": "^\\.github/agents/workflow-preflight(?:/.*)?\\.ps1$|^\\.github/agents/workflow-preflight\\.ps1$",
+    "pipeline_stage": "preflight",
+    "skills": [
+      "workflow-security-gate",
+      "workflow-ui-ux-gate",
+      "ui-test-patterns",
+      "workflow-context-guard"
+    ]
+  },
+  {
+    "name": "rag-build-and-refresh",
+    "pattern": "^\\.github/agents/(build-rag-graph|build-rag-context-pack|refresh-rag-sections|refresh-rag-summaries-only|hard-rebuild-rag-domain-layer|run-rag-maintenance|repair-rag-domain-data|register-rag-monitoring-task|guard-rag-graph)\\.ps1$|^\\.github/agents/rag/rag-graph\\.ps1$",
+    "pipeline_stage": "implementation",
+    "skills": [
+      "rag-repeatable-ops",
+      "rag-domain-integrity-gate",
+      "rag-graph-quality-audit"
+    ]
+  },
+  {
+    "name": "rag-query-surface",
+    "pattern": "^\\.github/agents/query-rag-graph\\.ps1$|^\\.github/agents/rag/rag-(query-core|query-optimizer|query-quality|semantic|semantic-capability|semantic-passes|semantic-summary|output|transparency|common|dependencies|repo-files)\\.ps1$",
+    "pipeline_stage": "query",
+    "skills": [
+      "rag-anti-hallucination-workflow",
+      "rag-graph-quality-audit",
+      "workflow-context-guard"
+    ]
+  },
+  {
+    "name": "rag-ingest-surface",
+    "pattern": "^\\.github/agents/log-workflow-chat-turn\\.ps1$|^\\.github/agents/rag/rag-ingest-(artifacts|conversations|decision|features|workflow)\\.ps1$|^\\.github/agents/rag/workflow-knowledge/.*\\.ps1$",
+    "pipeline_stage": "ingest",
+    "skills": [
+      "rag-repeatable-ops",
+      "rag-domain-integrity-gate",
+      "ui-test-patterns"
+    ]
+  },
+  {
+    "name": "rag-incremental-core",
+    "pattern": "^\\.github/agents/rag/rag-incremental\\.ps1$|^\\.github/agents/rag/incremental/.*\\.ps1$",
+    "pipeline_stage": "maintenance",
+    "skills": [
+      "rag-repeatable-ops",
+      "rag-domain-integrity-gate",
+      "workflow-optimizer"
+    ]
+  },
+  {
+    "name": "rag-validation",
+    "pattern": "^\\.github/agents/(validate-rag-graph|validate-rag-quality)\\.ps1$|^\\.github/agents/rag/rag-quality-(guard|recovery)\\.ps1$",
+    "pipeline_stage": "validate",
+    "skills": [
+      "rag-domain-integrity-gate",
+      "rag-graph-quality-audit",
+      "workflow-security-gate"
+    ]
+  },
+  {
+    "name": "rag-reporting",
+    "pattern": "^\\.github/agents/(report-rag-query-telemetry|report-rag-trend-history|report-rag-usefulness|record-rag-trend-snapshot)\\.ps1$",
+    "pipeline_stage": "review",
+    "skills": [
+      "workflow-metrics-telemetry",
+      "rag-anti-hallucination-workflow",
+      "workflow-context-guard"
+    ]
+  },
+  {
+    "name": "workflow-metrics-and-friction",
+    "pattern": "^\\.github/agents/(workflow-metrics-core|workflow-metrics-finalize|log-workflow-metrics|workflow-friction-trigger|evaluate-skill-preflight-gate)\\.ps1$",
+    "pipeline_stage": "finalize",
+    "skills": [
+      "workflow-metrics-telemetry",
+      "workflow-optimizer",
+      "workflow-skill-preflight-gate"
+    ]
+  },
+  {
+    "name": "workflow-finalization",
+    "pattern": "^\\.github/agents/(run-finalize|run-preflight-retest|workflow-output|validate-script-anchoring)\\.ps1$",
+    "pipeline_stage": "finalize",
+    "skills": [
+      "workflow-metrics-telemetry",
+      "workflow-refactor-docs",
+      "workflow-security-gate"
+    ]
+  },
+  {
+    "name": "workflow-docs",
+    "pattern": "^\\.github/agents/(export-workflow-docs|generate-workflow-user-docs|workflow-user-docs-core|workflow-user-docs-template-en|workflow-user-docs-template-pl)\\.ps1$",
+    "pipeline_stage": "review",
+    "skills": ["workflow-refactor-docs", "workflow-context-guard"]
+  },
+  {
+    "name": "workflow-bootstrap-and-generators",
+    "pattern": "^\\.github/agents/(bootstrap-discovery-simple|bootstrap-discovery|detect-environment|detect-user-language|extract-instructions-context|mastermind-paths|validate-mastermind-schema)\\.ps1$|^\\.github/agents/generators/generate-(agent|config|skill)\\.ps1$|^\\.github/agents/rag/rag-bootstrap-helpers\\.ps1$",
+    "pipeline_stage": "preflight",
+    "skills": [
+      "workflow-context-guard",
+      "workflow-security-gate",
+      "workflow-task-simplification"
+    ]
+  },
+  {
+    "name": "agent-tests",
+    "pattern": "^\\.github/agents/tests/.*\\.ps1$",
+    "pipeline_stage": "test",
+    "skills": [
+      "ui-test-patterns",
+      "workflow-context-guard",
+      "workflow-task-simplification"
+    ]
+  }
+]

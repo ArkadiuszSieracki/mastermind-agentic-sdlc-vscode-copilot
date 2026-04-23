@@ -1,0 +1,17 @@
+{
+  "timestamp": "2026-04-22T16:04:56.6676557+02:00",
+  "operation": "workflow-finalize",
+  "iteration_id": "auto-20260422-160455",
+  "output_mode": "quiet",
+  "exception_message": "RAG phase coverage gate failed for date 2026-04-22. Missing workflow phases: analysis, implementation, review",
+  "changed_paths_count": 2,
+  "changed_paths_preview": [
+    "C:\\Repos\\MartousHome\\.mastermind\\workflow-metrics-log.csv",
+    "C:\\Repos\\MartousHome\\.mastermind\\workflow-summary-log.csv"
+  ],
+  "validator_mode": "validate",
+  "build_mode": "incremental",
+  "generate_user_documentation": true,
+  "generate_wiki_export": true,
+  "run_skill_preflight_gate": true
+}

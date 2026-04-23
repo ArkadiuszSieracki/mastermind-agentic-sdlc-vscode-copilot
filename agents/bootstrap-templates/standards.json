@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "description": "Project coding standards, architecture decisions, and localization",
+  "created_at": "${CREATED_TIMESTAMP}",
+
+  "localization": {
+    "primary_language": "${PRIMARY_LANGUAGE}",
+    "secondary_languages": "${SECONDARY_LANGUAGES}",
+    "code_language": "${CODE_LANGUAGE}",
+    "comments_language": "${COMMENTS_LANGUAGE}",
+    "documentation_language": "${DOCUMENTATION_LANGUAGE}",
+    "commit_messages_language": "${COMMIT_MESSAGES_LANGUAGE}"
+  },
+
+  "architecture": {
+    "style": "${ARCHITECTURE_STYLE}",
+    "domains": "${ACTIVE_DOMAINS}",
+    "frontend_framework": "${FRONTEND_FRAMEWORK}",
+    "backend_framework": "${BACKEND_FRAMEWORK}",
+    "ml_frameworks": "${ML_FRAMEWORKS}"
+  },
+
+  "frontend_standards": {
+    "component_location": "${FRONTEND_COMPONENT_LOCATION}",
+    "ui_library": "${UI_LIBRARY}",
+    "styling_approach": "${STYLING_APPROACH}",
+    "state_management": "${STATE_MANAGEMENT}",
+    "testing_framework": "${TESTING_FRAMEWORK}",
+    "rules": "${FRONTEND_RULES}"
+  },
+
+  "backend_standards": {
+    "location": "${BACKEND_LOCATION}",
+    "architecture": "${BACKEND_ARCHITECTURE}",
+    "db_orm": "${BACKEND_ORM}",
+    "dependency_injection": "${BACKEND_DI}",
+    "testing_framework": "${TESTING_FRAMEWORK_BACKEND}",
+    "rules": "${BACKEND_RULES}"
+  },
+
+  "python_standards": {
+    "locations": "${PYTHON_LOCATIONS}",
+    "testing_framework": "${PYTHON_TESTING_FRAMEWORK}",
+    "ml_ops": "${PYTHON_ML_OPS}",
+    "rules": "${PYTHON_RULES}"
+  },
+
+  "testing": {
+    "min_coverage_percent": ${MIN_COVERAGE},
+    "bdd_tool": "${BDD_TOOL}",
+    "unit_test_tool": "${UNIT_TEST_TOOL}",
+    "integration_test_locations": "${INTEGRATION_LOCATIONS}",
+    "e2e_locations": "${E2E_LOCATIONS}"
+  },
+
+  "code_quality": {
+    "linter": "${LINTER}",
+    "formatter": "${FORMATTER}",
+    "strict_mode": ${STRICT_MODE},
+    "max_file_lines": ${MAX_FILE_LINES},
+    "max_function_parameters": ${MAX_FUNCTION_PARAMS}
+  }
+}

@@ -1,0 +1,4 @@
+[2026-04-16 21:56:21.042] IterationId='finalize-diagnostic-2026-04-16-test1' Domain='rag' | metrics_append_started | first_line='"2026-04-16","finalize-diagnostic-2026-04-16-test1","rag","1","0","0","0","0","0","0","0.00%","0.00%...'
+[2026-04-16 21:56:21.070] IterationId='finalize-diagnostic-2026-04-16-test1' | metrics_append_completed
+[2026-04-16 21:56:21.088] IterationId='finalize-diagnostic-2026-04-16-test1' Domain='rag' | summary_append_started | first_line='"2026-04-16","finalize-diagnostic-2026-04-16-test1","rag","WFI 0.00% | VPR 0.00% | FPY 0.00% | PFR 0...'
+[2026-04-16 21:56:21.152] IterationId='finalize-diagnostic-2026-04-16-test1' | summary_append_completed
