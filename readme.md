@@ -1,4 +1,3 @@
-
 ## Running Tests
 
 The test harness (`tests/test_harness.py`) provides deterministic verification of the 7-step pipeline without requiring external LLM services. All tests use stubs (StubLLM, StubRAG, StubBehaviorist) for complete reproducibility.
@@ -20,7 +19,7 @@ pytest -k "not whitelist" tests/test_harness.py
 # Verbose output
 pytest -v tests/test_harness.py
 
-# Generate HTML coverage report  
+# Generate HTML coverage report
 pytest --cov=mastermind_mcp.server --cov=mastermind_mcp.rag --cov=mastermind_mcp.behaviorist --cov-report=html tests/test_harness.py
 # Opens htmlcov/index.html
 ```
@@ -50,11 +49,13 @@ python run_tests.py -v --coverage
 ### Coverage Configuration
 
 Coverage is configured in `.coveragerc` to instrument three core files:
+
 - `server.py`: MCP skills, error handling, retry policy
 - `rag.py`: Chunking, retrieval, context formatting
 - `behaviorist.py`: Snapshot API, whitelist enforcement, observe events
 
 Excluded from coverage:
+
 - `tests/*` (test infrastructure)
 - `stub_*` (test mocks)
 - `__init__.py` (module initialization)
@@ -85,6 +86,7 @@ snapshots/<skill_name>/<trace_id>.jsonl
 ```
 
 Each timeline entry records deterministic replay data, including:
+
 - full skill input JSON
 - system prompt after Behaviorist pre-skill snapshot
 - user prompt after RAG retrieval
@@ -124,16 +126,15 @@ diff_traces(trace_id_a, trace_id_b)
 
 ```json
 {
-   "same": false,
-   "differences": [
-      {"field": "system_prompt", "a": "...", "b": "..."}
-   ]
+  "same": false,
+  "differences": [{ "field": "system_prompt", "a": "...", "b": "..." }]
 }
 ```
 
 ### Determinism Constraints
 
 Replay is read-only and does not execute runtime pipeline stages:
+
 - no LLM sampling
 - no RAG query
 - no Behaviorist pre_skill
@@ -144,26 +145,147 @@ Replay reconstructs output strictly from stored snapshots.
 **Frozen Semantics (DO NOT MODIFY):**
 
 Retry Policy:
+
 - `sampling_error`: retry = 0 (fail immediately)
 - `parse_error`: retry ≤ 1 (one extra attempt on JSON parse failure only)
 - `validation_error`: retry = 0 (fail immediately)
 
 Behavioral Observation:
+
 - `observe()` called on ALL event types: success, sampling_error, parse_error, validation_error
 - event_type parameter is immutable
 - Behaviorist snapshot (system_prompt + chunking) is per-call immutable
 
+## Golden-File Regression Testing
+
+Golden files are replay-based regression oracles storing only the final structured output.
+
+### Golden Directory Layout
+
+Golden outputs are stored in:
+
+```text
+golden/
+   <skill_name>/
+      <case_name>.json
+```
+
+Each golden file contains only final structured JSON output. Timeline data remains in snapshots and replay traces.
+
+### Generate Golden Files
+
+Use MCP tool:
+
+```text
+generate_golden(skill_name, input_json, case_name)
+```
+
+Flow:
+
+1. Executes selected skill normally.
+2. Captures trace_id.
+3. Runs replay for that trace.
+4. Saves replay final_output into golden file.
+
+Response shape:
+
+```json
+{
+  "trace_id": "...",
+  "golden_file": "golden/<skill>/<case>.json"
+}
+```
+
+### Check Golden Files
+
+Use MCP tool:
+
+```text
+check_golden(skill_name, input_json, case_name)
+```
+
+Flow:
+
+1. Executes selected skill.
+2. Runs replay for produced trace.
+3. Loads golden file.
+4. Compares final_output 1:1.
+
+Response shape:
+
+```json
+{
+  "match": true,
+  "differences": []
+}
+```
+
+If differences is not empty, regression is detected.
+
+### Run Regression Suite
+
+Run helper script:
+
+```bash
+python run_regression.py
+```
+
+Optional filter:
+
+```bash
+python run_regression.py --skill diagnose
+```
+
+Example report:
+
+```text
+[OK] diagnose/login_failure
+[FAIL] plan/add_training_button
+   - differences: [...]
+```
+
+### Interpreting Diff
+
+Each diff entry contains:
+
+- path: JSON path of mismatch
+- expected: value from golden
+- actual: value from replay final_output
+
+Non-empty diff means behavior changed relative to baseline.
+
+### Updating Golden Files Safely
+
+Update golden files only when behavior change is intentional:
+
+1. Validate change reason (feature, bugfix, spec update).
+2. Regenerate affected cases with generate_golden.
+3. Re-run full regression suite.
+4. Review diffs before commit.
+
+### Replay-Assisted Debugging
+
+When a regression appears:
+
+1. Run check_golden to confirm mismatch.
+2. Inspect replay_trace(trace_id) to reconstruct deterministic path.
+3. Use diff_traces(old_trace, new_trace) to isolate changed prompt/context/output fields.
+4. Fix issue and re-run regression suite.
+
 ### Dependencies
 
 Test harness requires:
+
 ```bash
 pip install pytest pytest-cov
 ```
 
 Or install optional test dependencies:
+
 ```bash
 pip install -e ".[test]"
 ```
+
 Zbuduj MCP‑serwer o nazwie mastermind-mcp, który implementuje agentowy pipeline naprawy i rozwoju kodu w 7 krokach.
 Serwer ma wystawiać skille, które realizują każdy krok jako osobną, atomową funkcję.
 Każdy skill musi mieć minimalny kontekst wejściowy i zwracać strukturalny JSON.

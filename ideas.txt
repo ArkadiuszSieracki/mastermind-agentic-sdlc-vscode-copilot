@@ -1,0 +1,71 @@
+Co teraz możesz zrobić? (3 kierunki, każdy potężny)
+1. Golden‑file regression testing (najbardziej naturalny następny krok)
+Masz replay.
+Masz snapshoty.
+Masz diff.
+
+Teraz możesz zrobić:
+
+Kod
+golden/<skill>/<case>.json
+I test:
+
+wykonaj skill
+
+replay(trace_id)
+
+porównaj z golden file
+
+jeśli diff → regression
+
+To jest testowanie agentów jak kompilatora.
+
+2. Behaviorist auto‑tuning (meta‑uczenie)
+Masz:
+
+observe
+
+event_type
+
+snapshot overrides
+
+retry policy
+
+chunking snapshot
+
+preflight patch whitelist
+
+Możesz zrobić:
+
+automatyczne dostrajanie chunkingu
+
+automatyczne dostrajanie suffixów
+
+automatyczne dostrajanie system promptów
+
+automatyczne dostrajanie preflight rules
+
+To jest samoregulujący się agent.
+
+3. Timeline visualizer (debugger agentów)
+Masz snapshoty.
+Masz timeline.
+Masz diff.
+
+Możesz zrobić:
+
+web UI
+
+timeline per trace
+
+diff dwóch trace’ów
+
+heatmapę błędów
+
+wykres retry
+
+wykres chunkingu
+
+wykres preflight patching
+
+To jest debugger agentów, jak Chrome DevTools, ale dla LLM.

@@ -5,12 +5,21 @@ from __future__ import annotations
 import json
 import uuid
 from json import JSONDecodeError
+from pathlib import Path
 from typing import Annotated, Any, Callable
 
 from mcp.server.fastmcp import Context, FastMCP
 from pydantic import Field
 
 from mastermind_mcp.behaviorist import Behaviorist
+from mastermind_mcp.golden import (
+    canonical_final_output,
+    diff_outputs,
+    extract_sampling_responses,
+    load_golden_output,
+    register_case,
+    save_golden_output,
+)
 from mastermind_mcp.rag import ChunkingConfig, RAGProvider
 from mastermind_mcp.replay import (
     diff_traces as diff_traces_impl,
@@ -49,6 +58,24 @@ mcp = FastMCP(
 
 _behaviorist = Behaviorist()
 _rag = RAGProvider()
+
+_SKILL_NAME_ALIASES = {
+    "diagnose": "diagnose",
+    "diagnose_code": "diagnose",
+    "classify": "classify",
+    "classify_diagnosis": "classify",
+    "preflight": "preflight",
+    "preflight_check": "preflight",
+    "plan": "plan",
+    "plan_implementation": "plan",
+    "implement_step": "implement_step",
+    "implement_plan_step": "implement_step",
+    "review": "review",
+    "review_patch": "review",
+    "finalize": "finalize",
+    "finalize_output": "finalize",
+}
+_ASYNC_SKILLS = {"diagnose", "classify", "plan", "implement_step", "review", "finalize"}
 
 
 class SamplingError(Exception):
@@ -308,6 +335,93 @@ def _observe_error(
         {"error": message},
         event_type=event_type,
     )
+
+
+def _normalize_skill_name(skill_name: str) -> str:
+    normalized = _SKILL_NAME_ALIASES.get(skill_name, skill_name)
+    if normalized not in {"diagnose", "classify", "preflight", "plan", "implement_step", "review", "finalize"}:
+        raise ValueError(f"Unsupported skill_name={skill_name}")
+    return normalized
+
+
+def _skill_requires_ctx(skill_name: str) -> bool:
+    return skill_name in _ASYNC_SKILLS
+
+
+def _sanitize_case_input(input_payload: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in input_payload.items() if k not in {"trace_id", "schema_version"}}
+
+
+async def _execute_skill_by_name(ctx: Context | None, skill_name: str, input_payload: dict[str, Any]) -> str:
+    canonical = _normalize_skill_name(skill_name)
+
+    if _skill_requires_ctx(canonical) and ctx is None:
+        raise ValueError(f"Skill {canonical} requires ctx for sampling")
+
+    if canonical == "diagnose":
+        return await diagnose_code(
+            ctx=ctx,
+            problem_description=str(input_payload["problem_description"]),
+            logs=str(input_payload["logs"]),
+            code_chunks=list(input_payload.get("code_chunks", [])),
+            trace_id=str(input_payload.get("trace_id", "")),
+            schema_version=str(input_payload.get("schema_version", SCHEMA_VERSION)),
+        )
+
+    if canonical == "classify":
+        return await classify_diagnosis(
+            ctx=ctx,
+            diagnosis_json=str(input_payload["diagnosis_json"]),
+            trace_id=str(input_payload.get("trace_id", "")),
+            schema_version=str(input_payload.get("schema_version", SCHEMA_VERSION)),
+        )
+
+    if canonical == "preflight":
+        return preflight_check(
+            action_type=str(input_payload["action_type"]),
+            touched_files=list(input_payload.get("touched_files", [])),
+            trace_id=str(input_payload.get("trace_id", "")),
+            schema_version=str(input_payload.get("schema_version", SCHEMA_VERSION)),
+        )
+
+    if canonical == "plan":
+        return await plan_implementation(
+            ctx=ctx,
+            diagnosis_json=str(input_payload["diagnosis_json"]),
+            rules_json=str(input_payload["rules_json"]),
+            trace_id=str(input_payload.get("trace_id", "")),
+            schema_version=str(input_payload.get("schema_version", SCHEMA_VERSION)),
+        )
+
+    if canonical == "implement_step":
+        return await implement_plan_step(
+            ctx=ctx,
+            step_json=str(input_payload["step_json"]),
+            rules_json=str(input_payload["rules_json"]),
+            code_chunks=list(input_payload.get("code_chunks", [])),
+            trace_id=str(input_payload.get("trace_id", "")),
+            schema_version=str(input_payload.get("schema_version", SCHEMA_VERSION)),
+        )
+
+    if canonical == "review":
+        return await review_patch(
+            ctx=ctx,
+            patch=str(input_payload["patch"]),
+            rules_json=str(input_payload["rules_json"]),
+            trace_id=str(input_payload.get("trace_id", "")),
+            schema_version=str(input_payload.get("schema_version", SCHEMA_VERSION)),
+        )
+
+    if canonical == "finalize":
+        return await finalize_output(
+            ctx=ctx,
+            patch=str(input_payload["patch"]),
+            documentation=str(input_payload["documentation"]),
+            trace_id=str(input_payload.get("trace_id", "")),
+            schema_version=str(input_payload.get("schema_version", SCHEMA_VERSION)),
+        )
+
+    raise ValueError(f"Unsupported skill_name={skill_name}")
 
 
 @mcp.tool()
@@ -1086,6 +1200,82 @@ def diff_traces(
 ) -> str:
     diff = diff_traces_impl(trace_id_a, trace_id_b)
     return json.dumps(diff, indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+async def generate_golden(
+    ctx: Context,
+    skill_name: Annotated[str, Field(description="Skill name to execute")],
+    input_json: Annotated[str, Field(description="Skill input JSON")],
+    case_name: Annotated[str, Field(description="Golden case name")],
+) -> str:
+    canonical = _normalize_skill_name(skill_name)
+    input_payload = json.loads(input_json)
+    if not isinstance(input_payload, dict):
+        raise ValueError("input_json must decode to object")
+
+    trace_id = str(input_payload.get("trace_id") or uuid.uuid4())
+    schema_version = str(input_payload.get("schema_version") or SCHEMA_VERSION)
+    input_payload["trace_id"] = trace_id
+    input_payload["schema_version"] = schema_version
+
+    result_text = await _execute_skill_by_name(ctx, canonical, input_payload)
+    result_payload = json.loads(result_text)
+    if isinstance(result_payload, dict) and "error" in result_payload:
+        raise ValueError(f"Skill execution failed: {result_payload['error']}")
+
+    replay = replay_trace_impl(trace_id)
+    final_output = canonical_final_output(replay["final_output"])
+    save_golden_output(canonical, case_name, final_output)
+    register_case(
+        canonical,
+        case_name,
+        _sanitize_case_input(input_payload),
+        extract_sampling_responses(replay.get("timeline", [])),
+    )
+
+    rel_file = Path("golden") / canonical / f"{case_name}.json"
+    return json.dumps(
+        {
+            "trace_id": trace_id,
+            "golden_file": rel_file.as_posix(),
+        },
+        indent=2,
+        ensure_ascii=False,
+    )
+
+
+@mcp.tool()
+async def check_golden(
+    ctx: Context,
+    skill_name: Annotated[str, Field(description="Skill name to execute")],
+    input_json: Annotated[str, Field(description="Skill input JSON")],
+    case_name: Annotated[str, Field(description="Golden case name")],
+) -> str:
+    canonical = _normalize_skill_name(skill_name)
+    input_payload = json.loads(input_json)
+    if not isinstance(input_payload, dict):
+        raise ValueError("input_json must decode to object")
+
+    trace_id = str(input_payload.get("trace_id") or uuid.uuid4())
+    schema_version = str(input_payload.get("schema_version") or SCHEMA_VERSION)
+    input_payload["trace_id"] = trace_id
+    input_payload["schema_version"] = schema_version
+
+    await _execute_skill_by_name(ctx, canonical, input_payload)
+    replay = replay_trace_impl(trace_id)
+    actual_output = canonical_final_output(replay["final_output"])
+    expected_output = load_golden_output(canonical, case_name)
+
+    differences = diff_outputs(expected_output, actual_output)
+    return json.dumps(
+        {
+            "match": len(differences) == 0,
+            "differences": differences,
+        },
+        indent=2,
+        ensure_ascii=False,
+    )
 
 
 @mcp.tool()

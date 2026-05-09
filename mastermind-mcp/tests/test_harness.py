@@ -98,6 +98,7 @@ from pathlib import Path
 
 import pytest
 
+from mastermind_mcp import golden
 from mastermind_mcp import replay
 from mastermind_mcp import server
 from tests.stub_behaviorist import StubBehaviorist
@@ -129,6 +130,8 @@ def patched_server(monkeypatch: pytest.MonkeyPatch, behaviorist: StubBehaviorist
     monkeypatch.setattr(server, "_behaviorist", behaviorist)
     monkeypatch.setattr(server, "_rag", rag)
     monkeypatch.setattr(replay, "_SNAPSHOTS_ROOT", tmp_path / "snapshots")
+    monkeypatch.setattr(golden, "_GOLDEN_ROOT", tmp_path / "golden")
+    monkeypatch.setattr(golden, "_CASES_FILE", (tmp_path / "golden") / "cases.json")
     return rag, behaviorist
 
 
@@ -450,3 +453,162 @@ def test_diff_detects_differences(patched_server, schema_version: str):
     diff = _parse_response(server.diff_traces("trace-diff-A", "trace-diff-B"))
     assert diff["same"] is False
     assert diff["differences"] != []
+
+
+def test_golden_file_matches_replay(patched_server, schema_version: str):
+    rag, behaviorist = patched_server
+
+    input_payload = {
+        "problem_description": "login failure",
+        "logs": "NullReferenceException",
+        "code_chunks": [],
+    }
+    valid_json = json.dumps(
+        {
+            "reproduction": "open login page",
+            "location": "auth.py:10",
+            "analysis": "missing null guard",
+            "variants": [
+                {"name": "A", "description": "add guard"},
+                {"name": "B", "description": "validate earlier"},
+            ],
+            "touched_files": ["auth.py"],
+        }
+    )
+
+    generate_ctx = StubLLM([valid_json])
+    generated = _parse_response(
+        _run(
+            server.generate_golden(
+                ctx=generate_ctx,
+                skill_name="diagnose",
+                input_json=json.dumps(input_payload),
+                case_name="login_failure",
+            )
+        )
+    )
+    assert generated["trace_id"]
+    assert generated["golden_file"] == "golden/diagnose/login_failure.json"
+
+    check_ctx = StubLLM([valid_json])
+    checked = _parse_response(
+        _run(
+            server.check_golden(
+                ctx=check_ctx,
+                skill_name="diagnose",
+                input_json=json.dumps(input_payload),
+                case_name="login_failure",
+            )
+        )
+    )
+    assert checked["match"] is True
+    assert checked["differences"] == []
+
+
+def test_golden_file_detects_regression(patched_server, schema_version: str):
+    rag, behaviorist = patched_server
+
+    input_payload = {
+        "problem_description": "login failure",
+        "logs": "NullReferenceException",
+        "code_chunks": [],
+    }
+    baseline_json = json.dumps(
+        {
+            "reproduction": "open login page",
+            "location": "auth.py:10",
+            "analysis": "missing null guard",
+            "variants": [
+                {"name": "A", "description": "add guard"},
+                {"name": "B", "description": "validate earlier"},
+            ],
+            "touched_files": ["auth.py"],
+        }
+    )
+    regressed_json = json.dumps(
+        {
+            "reproduction": "open login page",
+            "location": "auth.py:10",
+            "analysis": "different behavior after refactor",
+            "variants": [
+                {"name": "A", "description": "rewrite auth flow"},
+                {"name": "B", "description": "rollback refactor"},
+            ],
+            "touched_files": ["auth.py"],
+        }
+    )
+
+    _run(
+        server.generate_golden(
+            ctx=StubLLM([baseline_json]),
+            skill_name="diagnose",
+            input_json=json.dumps(input_payload),
+            case_name="login_failure_regression",
+        )
+    )
+
+    checked = _parse_response(
+        _run(
+            server.check_golden(
+                ctx=StubLLM([regressed_json]),
+                skill_name="diagnose",
+                input_json=json.dumps(input_payload),
+                case_name="login_failure_regression",
+            )
+        )
+    )
+    assert checked["match"] is False
+    assert checked["differences"] != []
+
+
+def test_golden_file_is_stable_across_runs(patched_server, schema_version: str):
+    rag, behaviorist = patched_server
+
+    trace_base = "trace-stable"
+    case_name = "stable_case"
+    input_payload = {
+        "problem_description": "stable behavior",
+        "logs": "none",
+        "code_chunks": [],
+    }
+    stable_json = json.dumps(
+        {
+            "reproduction": "step 1",
+            "location": "core.py:42",
+            "analysis": "deterministic output",
+            "variants": [
+                {"name": "A", "description": "safe fix"},
+                {"name": "B", "description": "faster fix"},
+            ],
+            "touched_files": ["core.py"],
+        }
+    )
+
+    _run(
+        server.generate_golden(
+            ctx=StubLLM([stable_json]),
+            skill_name="diagnose",
+            input_json=json.dumps(input_payload),
+            case_name=case_name,
+        )
+    )
+
+    expected = golden.load_golden_output("diagnose", case_name)
+
+    for idx in range(3):
+        trace_id = f"{trace_base}-{idx + 1}"
+        run_payload = dict(input_payload)
+        run_payload["trace_id"] = trace_id
+        _run(
+            server.diagnose_code(
+                ctx=StubLLM([stable_json]),
+                problem_description=run_payload["problem_description"],
+                logs=run_payload["logs"],
+                code_chunks=run_payload["code_chunks"],
+                trace_id=trace_id,
+                schema_version=schema_version,
+            )
+        )
+
+        replay_payload = _parse_response(server.replay_trace(trace_id))
+        assert golden.canonical_final_output(replay_payload["final_output"]) == expected
