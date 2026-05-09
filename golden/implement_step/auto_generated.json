@@ -1,0 +1,4 @@
+{
+  "patch": "--- a/auth/login.py\n+++ b/auth/login.py\n@@ -40,6 +40,8 @@\n def validate(creds):\n+    if creds is None:\n+        return False\n     return creds.user and creds.pass\n",
+  "explanation": "Added null guard before credential validation"
+}

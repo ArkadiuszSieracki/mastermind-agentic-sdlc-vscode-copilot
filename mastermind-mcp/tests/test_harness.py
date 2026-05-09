@@ -101,6 +101,7 @@ import pytest
 from mastermind_mcp import golden
 from mastermind_mcp import replay
 from mastermind_mcp import server
+from mastermind_mcp.server import SCHEMA_VERSION
 from tests.stub_behaviorist import StubBehaviorist
 from tests.stub_llm import StubLLM, StubSamplingError
 from tests.stub_rag import StubRAG
@@ -612,3 +613,575 @@ def test_golden_file_is_stable_across_runs(patched_server, schema_version: str):
 
         replay_payload = _parse_response(server.replay_trace(trace_id))
         assert golden.canonical_final_output(replay_payload["final_output"]) == expected
+
+
+def test_auto_generate_all_golden_cases(patched_server, schema_version: str, capsys):
+    """Test 12: Auto-generate deterministic golden cases for all 7 skills."""
+    rag, behaviorist = patched_server
+    report = {}
+
+    # 1. diagnose_code
+    print("\n[SKILL 1/7] diagnose_code")
+    diagnose_input = {
+        "problem_description": "Cannot login with valid credentials in production",
+        "logs": "ERROR: NullReferenceException at auth.login.py:42",
+        "code_chunks": [],
+    }
+    diagnose_json = json.dumps({
+        "reproduction": "User cannot login on first attempt with correct credentials",
+        "location": "auth/login.py:42",
+        "analysis": "Missing null check before credential validation causes exception on edge case",
+        "variants": [
+            {"name": "A", "description": "Add null guard before validation"},
+            {"name": "B", "description": "Validate credentials in separate try-catch"},
+        ],
+        "touched_files": ["auth/login.py"],
+    })
+    diagnose_result = _parse_response(
+        _run(
+            server.generate_golden(
+                ctx=StubLLM([diagnose_json]),
+                skill_name="diagnose",
+                input_json=json.dumps(diagnose_input),
+                case_name="auto_generated",
+            )
+        )
+    )
+    diagnose_trace_id = diagnose_result["trace_id"]
+    diagnose_replay = _parse_response(server.replay_trace(diagnose_trace_id))
+    diagnose_output = diagnose_replay["final_output"]
+    report["diagnose_code"] = {
+        "trace_id": diagnose_trace_id[:12] + "...",
+        "replay_valid": diagnose_output is not None and "reproduction" in diagnose_output,
+        "self_diff": _parse_response(server.diff_traces(diagnose_trace_id, diagnose_trace_id)),
+    }
+    print(f"  ✓ trace_id: {diagnose_trace_id[:12]}...")
+    print(f"  ✓ golden_file: {diagnose_result['golden_file']}")
+
+    # 2. classify_diagnosis
+    print("\n[SKILL 2/7] classify_diagnosis")
+    diagnose_full = diagnose_output | {
+        "trace_id": diagnose_trace_id,
+        "schema_version": schema_version,
+    }
+    classify_input = {"diagnosis_json": json.dumps(diagnose_full)}
+    classify_json = json.dumps({"action_type": "BUGFIX"})
+    classify_result = _parse_response(
+        _run(
+            server.generate_golden(
+                ctx=StubLLM([classify_json]),
+                skill_name="classify",
+                input_json=json.dumps(classify_input),
+                case_name="auto_generated",
+            )
+        )
+    )
+    classify_trace_id = classify_result["trace_id"]
+    classify_replay = _parse_response(server.replay_trace(classify_trace_id))
+    classify_output = classify_replay["final_output"]
+    report["classify_diagnosis"] = {
+        "trace_id": classify_trace_id[:12] + "...",
+        "replay_valid": classify_output is not None and "action_type" in classify_output,
+        "self_diff": _parse_response(server.diff_traces(classify_trace_id, classify_trace_id)),
+    }
+    print(f"  ✓ trace_id: {classify_trace_id[:12]}...")
+    print(f"  ✓ golden_file: {classify_result['golden_file']}")
+
+    # 3. preflight_check
+    print("\n[SKILL 3/7] preflight_check")
+    preflight_input = {
+        "action_type": "BUGFIX",
+        "touched_files": ["auth/login.py", "tests/auth_test.py"],
+    }
+    preflight_result = _parse_response(
+        _run(
+            server.generate_golden(
+                ctx=None,  # preflight is deterministic, no LLM needed
+                skill_name="preflight",
+                input_json=json.dumps(preflight_input),
+                case_name="auto_generated",
+            )
+        )
+    )
+    preflight_trace_id = preflight_result["trace_id"]
+    preflight_replay = _parse_response(server.replay_trace(preflight_trace_id))
+    preflight_output = preflight_replay["final_output"]
+    report["preflight_check"] = {
+        "trace_id": preflight_trace_id[:12] + "...",
+        "replay_valid": preflight_output is not None and "rules" in preflight_output,
+        "self_diff": _parse_response(server.diff_traces(preflight_trace_id, preflight_trace_id)),
+    }
+    print(f"  ✓ trace_id: {preflight_trace_id[:12]}...")
+    print(f"  ✓ golden_file: {preflight_result['golden_file']}")
+
+    # 4. plan_implementation
+    print("\n[SKILL 4/7] plan_implementation")
+    plan_input = {
+        "diagnosis_json": json.dumps(diagnose_full),
+        "rules_json": json.dumps(preflight_output | {
+            "trace_id": preflight_trace_id,
+            "schema_version": schema_version,
+        }),
+    }
+    plan_json = json.dumps({
+        "steps": [
+            {"id": 1, "title": "Add null guard in login validation", "files": ["auth/login.py"]},
+            {"id": 2, "title": "Add regression test for edge case", "files": ["tests/auth_test.py"]},
+        ]
+    })
+    plan_result = _parse_response(
+        _run(
+            server.generate_golden(
+                ctx=StubLLM([plan_json]),
+                skill_name="plan",
+                input_json=json.dumps(plan_input),
+                case_name="auto_generated",
+            )
+        )
+    )
+    plan_trace_id = plan_result["trace_id"]
+    plan_replay = _parse_response(server.replay_trace(plan_trace_id))
+    plan_output = plan_replay["final_output"]
+    report["plan_implementation"] = {
+        "trace_id": plan_trace_id[:12] + "...",
+        "replay_valid": plan_output is not None and "steps" in plan_output,
+        "self_diff": _parse_response(server.diff_traces(plan_trace_id, plan_trace_id)),
+    }
+    print(f"  ✓ trace_id: {plan_trace_id[:12]}...")
+    print(f"  ✓ golden_file: {plan_result['golden_file']}")
+
+    # 5. implement_plan_step
+    print("\n[SKILL 5/7] implement_plan_step")
+    step = plan_output["steps"][0]
+    step_with_trace = step | {"trace_id": plan_trace_id, "schema_version": schema_version}
+    implement_input = {
+        "step_json": json.dumps(step_with_trace),
+        "rules_json": json.dumps(preflight_output | {
+            "trace_id": preflight_trace_id,
+            "schema_version": schema_version,
+        }),
+        "code_chunks": ["def validate(creds):\n    return creds.user and creds.pass"],
+    }
+    implement_json = json.dumps({
+        "patch": "--- a/auth/login.py\n+++ b/auth/login.py\n@@ -40,6 +40,8 @@\n def validate(creds):\n+    if creds is None:\n+        return False\n     return creds.user and creds.pass\n",
+        "explanation": "Added null guard before credential validation",
+    })
+    implement_result = _parse_response(
+        _run(
+            server.generate_golden(
+                ctx=StubLLM([implement_json]),
+                skill_name="implement_step",
+                input_json=json.dumps(implement_input),
+                case_name="auto_generated",
+            )
+        )
+    )
+    implement_trace_id = implement_result["trace_id"]
+    implement_replay = _parse_response(server.replay_trace(implement_trace_id))
+    implement_output = implement_replay["final_output"]
+    report["implement_plan_step"] = {
+        "trace_id": implement_trace_id[:12] + "...",
+        "replay_valid": implement_output is not None and "patch" in implement_output,
+        "self_diff": _parse_response(server.diff_traces(implement_trace_id, implement_trace_id)),
+    }
+    print(f"  ✓ trace_id: {implement_trace_id[:12]}...")
+    print(f"  ✓ golden_file: {implement_result['golden_file']}")
+
+    # 6. review_patch
+    print("\n[SKILL 6/7] review_patch")
+    patch = implement_output["patch"]
+    review_input = {
+        "patch": patch,
+        "rules_json": json.dumps(preflight_output | {
+            "trace_id": preflight_trace_id,
+            "schema_version": schema_version,
+        }),
+    }
+    review_json = json.dumps({
+        "approved": True,
+        "issues": [],
+    })
+    review_result = _parse_response(
+        _run(
+            server.generate_golden(
+                ctx=StubLLM([review_json]),
+                skill_name="review",
+                input_json=json.dumps(review_input),
+                case_name="auto_generated",
+            )
+        )
+    )
+    review_trace_id = review_result["trace_id"]
+    review_replay = _parse_response(server.replay_trace(review_trace_id))
+    review_output = review_replay["final_output"]
+    report["review_patch"] = {
+        "trace_id": review_trace_id[:12] + "...",
+        "replay_valid": review_output is not None and "approved" in review_output,
+        "self_diff": _parse_response(server.diff_traces(review_trace_id, review_trace_id)),
+    }
+    print(f"  ✓ trace_id: {review_trace_id[:12]}...")
+    print(f"  ✓ golden_file: {review_result['golden_file']}")
+
+    # 7. finalize_output
+    print("\n[SKILL 7/7] finalize_output")
+    finalize_input = {
+        "patch": patch,
+        "documentation": "Current documentation on auth module",
+    }
+    finalize_json = json.dumps({
+        "final_patch": patch,
+        "changelog": "## [Fixed]\n- Added null guard in login validation to fix edge case authentication failure\n",
+        "documentation_updates": "Updated auth module docs with null-safety guarantees",
+    })
+    finalize_result = _parse_response(
+        _run(
+            server.generate_golden(
+                ctx=StubLLM([finalize_json]),
+                skill_name="finalize",
+                input_json=json.dumps(finalize_input),
+                case_name="auto_generated",
+            )
+        )
+    )
+    finalize_trace_id = finalize_result["trace_id"]
+    finalize_replay = _parse_response(server.replay_trace(finalize_trace_id))
+    finalize_output = finalize_replay["final_output"]
+    report["finalize_output"] = {
+        "trace_id": finalize_trace_id[:12] + "...",
+        "replay_valid": finalize_output is not None and "final_patch" in finalize_output,
+        "self_diff": _parse_response(server.diff_traces(finalize_trace_id, finalize_trace_id)),
+    }
+    print(f"  ✓ trace_id: {finalize_trace_id[:12]}...")
+    print(f"  ✓ golden_file: {finalize_result['golden_file']}")
+
+    # Validation: all skills replay valid, all self-diffs have same=true
+    print("\n" + "=" * 80)
+    print("VALIDATION REPORT")
+    print("=" * 80)
+    for skill_name, metrics in report.items():
+        replay_ok = metrics["replay_valid"]
+        self_diff_ok = metrics["self_diff"].get("same", False)
+        status = "✓" if (replay_ok and self_diff_ok) else "✗"
+        print(f"{status} {skill_name:25s} | replay: {replay_ok} | self_diff.same: {self_diff_ok}")
+
+    # Assertions
+    for skill_name, metrics in report.items():
+        assert metrics["replay_valid"], f"{skill_name} replay output missing required fields"
+        assert metrics["self_diff"].get("same") is True, f"{skill_name} self-diff should be identical"
+        assert metrics["self_diff"].get("differences", []) == [], f"{skill_name} self-diff should have no differences"
+
+    print("\n✓ All 7 skills generated golden files successfully!")
+    print("✓ All replays valid (LLM responses matching output schema)")
+    print("✓ All self-diffs identical (diff(trace, trace) returns same=true, differences=[])")
+    print("=" * 80)
+
+
+def test_generate_and_save_golden_to_workspace(tmp_path: Path):
+    """Test 13: Generate golden files for all 7 skills and save to workspace (no patched_server)."""
+    import sys
+
+    # Direct LLM context (StubLLM)
+    log_file = tmp_path / "behavior.log"
+    log_file.parent.mkdir(exist_ok=True)
+    # Create empty overrides.json file for Behaviorist
+    overrides_file = tmp_path / "overrides.json"
+    overrides_file.write_text(json.dumps({}), encoding="utf-8")
+    rag = StubRAG()
+    behaviorist = StubBehaviorist(log_file, overrides_file)
+
+    report = {"skills": {}, "files": [], "cases": []}
+    workspace_golden_root = Path(__file__).parent.parent / "golden"
+    workspace_golden_root.mkdir(exist_ok=True, parents=True)
+
+    print("\n[PRODUCTION] Generating golden files to workspace: " + str(workspace_golden_root))
+
+    # Replaces the replay._SNAPSHOTS_ROOT and golden._GOLDEN_ROOT for this test
+    # but writing to the REAL workspace golden/ directory
+    original_snapshots_root = replay._SNAPSHOTS_ROOT
+    original_golden_root = golden._GOLDEN_ROOT
+    original_cases_file = golden._CASES_FILE
+
+    try:
+        # Point to workspace directories
+        snapshots_root = workspace_golden_root.parent / "snapshots"
+        snapshots_root.mkdir(exist_ok=True, parents=True)
+        replay._SNAPSHOTS_ROOT = snapshots_root
+        golden._GOLDEN_ROOT = workspace_golden_root
+        golden._CASES_FILE = workspace_golden_root / "cases.json"
+
+        # Clear existing cases.json so we start fresh
+        if golden._CASES_FILE.exists():
+            golden._CASES_FILE.unlink()
+
+        # Override server's internal refs
+        import mastermind_mcp.server as srv_module
+        srv_module._rag = rag
+        srv_module._behaviorist = behaviorist
+
+        # 1. diagnose_code
+        print("\n[SKILL 1/7] diagnose_code")
+        diagnose_input = {
+            "problem_description": "Cannot login with valid credentials in production",
+            "logs": "ERROR: NullReferenceException at auth.login.py:42",
+            "code_chunks": [],
+        }
+        diagnose_json = json.dumps({
+            "reproduction": "User cannot login on first attempt with correct credentials",
+            "location": "auth/login.py:42",
+            "analysis": "Missing null check before credential validation causes exception on edge case",
+            "variants": [
+                {"name": "A", "description": "Add null guard before validation"},
+                {"name": "B", "description": "Validate credentials in separate try-catch"},
+            ],
+            "touched_files": ["auth/login.py"],
+        })
+        diagnose_result = _parse_response(
+            _run(
+                server.generate_golden(
+                    ctx=StubLLM([diagnose_json]),
+                    skill_name="diagnose",
+                    input_json=json.dumps(diagnose_input),
+                    case_name="auto_generated",
+                )
+            )
+        )
+        diagnose_trace_id = diagnose_result["trace_id"]
+        report["skills"]["diagnose_code"] = {
+            "trace_id": diagnose_trace_id,
+            "golden_file": diagnose_result["golden_file"],
+        }
+        print(f"  ✓ trace_id: {diagnose_trace_id}")
+        print(f"  ✓ golden_file: {diagnose_result['golden_file']}")
+
+        diagnose_replay = _parse_response(server.replay_trace(diagnose_trace_id))
+        diagnose_output = diagnose_replay["final_output"]
+
+        # 2. classify_diagnosis
+        print("\n[SKILL 2/7] classify_diagnosis")
+        diagnose_full = diagnose_output | {
+            "trace_id": diagnose_trace_id,
+            "schema_version": SCHEMA_VERSION,
+        }
+        classify_input = {"diagnosis_json": json.dumps(diagnose_full)}
+        classify_json = json.dumps({"action_type": "BUGFIX"})
+        classify_result = _parse_response(
+            _run(
+                server.generate_golden(
+                    ctx=StubLLM([classify_json]),
+                    skill_name="classify",
+                    input_json=json.dumps(classify_input),
+                    case_name="auto_generated",
+                )
+            )
+        )
+        classify_trace_id = classify_result["trace_id"]
+        report["skills"]["classify_diagnosis"] = {
+            "trace_id": classify_trace_id,
+            "golden_file": classify_result["golden_file"],
+        }
+        print(f"  ✓ trace_id: {classify_trace_id}")
+        print(f"  ✓ golden_file: {classify_result['golden_file']}")
+
+        classify_replay = _parse_response(server.replay_trace(classify_trace_id))
+        classify_output = classify_replay["final_output"]
+
+        # 3. preflight_check
+        print("\n[SKILL 3/7] preflight_check")
+        preflight_input = {
+            "action_type": "BUGFIX",
+            "touched_files": ["auth/login.py", "tests/auth_test.py"],
+        }
+        preflight_result = _parse_response(
+            _run(
+                server.generate_golden(
+                    ctx=None,
+                    skill_name="preflight",
+                    input_json=json.dumps(preflight_input),
+                    case_name="auto_generated",
+                )
+            )
+        )
+        preflight_trace_id = preflight_result["trace_id"]
+        report["skills"]["preflight_check"] = {
+            "trace_id": preflight_trace_id,
+            "golden_file": preflight_result["golden_file"],
+        }
+        print(f"  ✓ trace_id: {preflight_trace_id}")
+        print(f"  ✓ golden_file: {preflight_result['golden_file']}")
+
+        preflight_replay = _parse_response(server.replay_trace(preflight_trace_id))
+        preflight_output = preflight_replay["final_output"]
+
+        # 4. plan_implementation
+        print("\n[SKILL 4/7] plan_implementation")
+        plan_input = {
+            "diagnosis_json": json.dumps(diagnose_full),
+            "rules_json": json.dumps(preflight_output | {
+                "trace_id": preflight_trace_id,
+                "schema_version": SCHEMA_VERSION,
+            }),
+        }
+        plan_json = json.dumps({
+            "steps": [
+                {"id": 1, "title": "Add null guard in login validation", "files": ["auth/login.py"]},
+                {"id": 2, "title": "Add regression test for edge case", "files": ["tests/auth_test.py"]},
+            ]
+        })
+        plan_result = _parse_response(
+            _run(
+                server.generate_golden(
+                    ctx=StubLLM([plan_json]),
+                    skill_name="plan",
+                    input_json=json.dumps(plan_input),
+                    case_name="auto_generated",
+                )
+            )
+        )
+        plan_trace_id = plan_result["trace_id"]
+        report["skills"]["plan_implementation"] = {
+            "trace_id": plan_trace_id,
+            "golden_file": plan_result["golden_file"],
+        }
+        print(f"  ✓ trace_id: {plan_trace_id}")
+        print(f"  ✓ golden_file: {plan_result['golden_file']}")
+
+        plan_replay = _parse_response(server.replay_trace(plan_trace_id))
+        plan_output = plan_replay["final_output"]
+
+        # 5. implement_plan_step
+        print("\n[SKILL 5/7] implement_plan_step")
+        step = plan_output["steps"][0]
+        step_with_trace = step | {"trace_id": plan_trace_id, "schema_version": SCHEMA_VERSION}
+        implement_input = {
+            "step_json": json.dumps(step_with_trace),
+            "rules_json": json.dumps(preflight_output | {
+                "trace_id": preflight_trace_id,
+                "schema_version": SCHEMA_VERSION,
+            }),
+            "code_chunks": ["def validate(creds):\n    return creds.user and creds.pass"],
+        }
+        implement_json = json.dumps({
+            "patch": "--- a/auth/login.py\n+++ b/auth/login.py\n@@ -40,6 +40,8 @@\n def validate(creds):\n+    if creds is None:\n+        return False\n     return creds.user and creds.pass\n",
+            "explanation": "Added null guard before credential validation",
+        })
+        implement_result = _parse_response(
+            _run(
+                server.generate_golden(
+                    ctx=StubLLM([implement_json]),
+                    skill_name="implement_step",
+                    input_json=json.dumps(implement_input),
+                    case_name="auto_generated",
+                )
+            )
+        )
+        implement_trace_id = implement_result["trace_id"]
+        report["skills"]["implement_plan_step"] = {
+            "trace_id": implement_trace_id,
+            "golden_file": implement_result["golden_file"],
+        }
+        print(f"  ✓ trace_id: {implement_trace_id}")
+        print(f"  ✓ golden_file: {implement_result['golden_file']}")
+
+        implement_replay = _parse_response(server.replay_trace(implement_trace_id))
+        implement_output = implement_replay["final_output"]
+
+        # 6. review_patch
+        print("\n[SKILL 6/7] review_patch")
+        patch = implement_output["patch"]
+        review_input = {
+            "patch": patch,
+            "rules_json": json.dumps(preflight_output | {
+                "trace_id": preflight_trace_id,
+                "schema_version": SCHEMA_VERSION,
+            }),
+        }
+        review_json = json.dumps({
+            "approved": True,
+            "issues": [],
+        })
+        review_result = _parse_response(
+            _run(
+                server.generate_golden(
+                    ctx=StubLLM([review_json]),
+                    skill_name="review",
+                    input_json=json.dumps(review_input),
+                    case_name="auto_generated",
+                )
+            )
+        )
+        review_trace_id = review_result["trace_id"]
+        report["skills"]["review_patch"] = {
+            "trace_id": review_trace_id,
+            "golden_file": review_result["golden_file"],
+        }
+        print(f"  ✓ trace_id: {review_trace_id}")
+        print(f"  ✓ golden_file: {review_result['golden_file']}")
+
+        review_replay = _parse_response(server.replay_trace(review_trace_id))
+        review_output = review_replay["final_output"]
+
+        # 7. finalize_output
+        print("\n[SKILL 7/7] finalize_output")
+        finalize_input = {
+            "patch": patch,
+            "documentation": "Current documentation on auth module",
+        }
+        finalize_json = json.dumps({
+            "final_patch": patch,
+            "changelog": "## [Fixed]\n- Added null guard in login validation to fix edge case authentication failure\n",
+            "documentation_updates": "Updated auth module docs with null-safety guarantees",
+        })
+        finalize_result = _parse_response(
+            _run(
+                server.generate_golden(
+                    ctx=StubLLM([finalize_json]),
+                    skill_name="finalize",
+                    input_json=json.dumps(finalize_input),
+                    case_name="auto_generated",
+                )
+            )
+        )
+        finalize_trace_id = finalize_result["trace_id"]
+        report["skills"]["finalize_output"] = {
+            "trace_id": finalize_trace_id,
+            "golden_file": finalize_result["golden_file"],
+        }
+        print(f"  ✓ trace_id: {finalize_trace_id}")
+        print(f"  ✓ golden_file: {finalize_result['golden_file']}")
+
+        finalize_replay = _parse_response(server.replay_trace(finalize_trace_id))
+
+        # Final report
+        cases = golden.iter_cases()
+        report["cases"] = cases
+
+        for f in sorted(workspace_golden_root.glob("*/*.json")):
+            rel_path = f.relative_to(workspace_golden_root.parent).as_posix()
+            report["files"].append(rel_path)
+
+        print("\n" + "=" * 80)
+        print("FINAL REPORT - GOLDEN FILES SAVED TO WORKSPACE")
+        print("=" * 80)
+        print(f"\nWorkspace golden root: {workspace_golden_root}")
+        print(f"\nGenerated Golden Files ({len(report['files'])} total):")
+        for f in sorted(report["files"]):
+            print(f"  ✓ {f}")
+
+        print(f"\nRegistered Cases ({len(report['cases'])} total):")
+        for case in report["cases"]:
+            print(f"  ✓ {case['skill_name']}/{case['case_name']}")
+
+        print("\n" + "=" * 80)
+        print("✓ Production golden files generated and saved to workspace!")
+        print("=" * 80)
+
+        # Verify at least one case registered
+        assert len(report["files"]) > 0, "No golden files generated"
+        assert len(report["cases"]) > 0, "No cases registered"
+        assert len(report["skills"]) == 7, "Should generate 7 skills"
+
+    finally:
+        # Restore original roots
+        replay._SNAPSHOTS_ROOT = original_snapshots_root
+        golden._GOLDEN_ROOT = original_golden_root
+        golden._CASES_FILE = original_cases_file

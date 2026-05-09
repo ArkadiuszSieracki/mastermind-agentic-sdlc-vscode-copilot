@@ -1,0 +1,21 @@
+{
+  "rules": {
+    "max_lines_per_file": 200,
+    "required_tests": [
+      "unit",
+      "regression"
+    ],
+    "forbidden_patterns": [
+      "DateTime.Now",
+      "static state"
+    ],
+    "naming_rules": [
+      "PascalCase for classes"
+    ],
+    "boundaries": [
+      "Fix must not cross architecture boundaries"
+    ],
+    "xml_docs_required": false,
+    "changelog_required": true
+  }
+}

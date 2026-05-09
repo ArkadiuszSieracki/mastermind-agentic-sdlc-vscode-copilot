@@ -1,0 +1,18 @@
+{
+  "reproduction": "User cannot login on first attempt with correct credentials",
+  "location": "auth/login.py:42",
+  "analysis": "Missing null check before credential validation causes exception on edge case",
+  "variants": [
+    {
+      "name": "A",
+      "description": "Add null guard before validation"
+    },
+    {
+      "name": "B",
+      "description": "Validate credentials in separate try-catch"
+    }
+  ],
+  "touched_files": [
+    "auth/login.py"
+  ]
+}
