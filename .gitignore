@@ -3,3 +3,6 @@
 /mastermind-mcp/src/mastermind_mcp/__pycache__
 /mastermind-mcp/snapshots/
 snapshots/
+behabehavior_logs.jsonl
+# Optional
+*.jsonl
