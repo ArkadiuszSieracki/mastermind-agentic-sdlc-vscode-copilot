@@ -1,0 +1,1 @@
+"""Mastermind MCP skill modules."""

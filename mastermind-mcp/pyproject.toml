@@ -1,0 +1,25 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mastermind-mcp"
+version = "2.0.0"
+description = "Mastermind 2.0 — Agentic SDLC MCP Server"
+requires-python = ">=3.11"
+dependencies = [
+    "mcp[cli]>=1.6.0",
+    "pydantic>=2.0.0",
+]
+
+[project.optional-dependencies]
+test = [
+    "pytest>=7.0.0",
+    "pytest-cov>=4.0.0",
+]
+
+[project.scripts]
+mastermind-mcp = "mastermind_mcp.server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mastermind_mcp"]
