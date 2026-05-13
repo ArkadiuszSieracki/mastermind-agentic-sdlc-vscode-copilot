@@ -1,0 +1,47 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Dockerfile.runtime
+# MCP Runtime — Mastermind Agentic SDLC
+#
+# READ-ONLY constraint: this file MUST NOT touch runtime policy,
+# Behaviorist.observe, retry policy, or chunking logic.
+# Docker is purely a launch layer.
+# ─────────────────────────────────────────────────────────────────────────────
+FROM python:3.11-slim
+
+LABEL maintainer="mastermind-mcp"
+LABEL description="MCP Runtime — read-only Docker launch layer"
+
+# ── System packages ──────────────────────────────────────────────────────────
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
+# ── Python env ───────────────────────────────────────────────────────────────
+WORKDIR /app
+
+# Copy and install MCP package first (cache layer)
+COPY mastermind-mcp/pyproject.toml mastermind-mcp/
+COPY mastermind-mcp/src mastermind-mcp/src/
+
+RUN pip install --no-cache-dir \
+    "mcp[cli]>=1.6.0" \
+    "pydantic>=2.0.0" \
+    && pip install --no-cache-dir -e mastermind-mcp/
+
+# ── Persistent workspace volumes ──────────────────────────────────────────────
+# These directories are declared as mount points.
+# Actual bind happens in docker-compose.yml via named volumes.
+RUN mkdir -p /workspace/snapshots /workspace/golden /workspace/graph
+
+VOLUME ["/workspace/snapshots", "/workspace/golden", "/workspace/graph"]
+
+# ── Runtime wiring ────────────────────────────────────────────────────────────
+# Snapshot path is resolved relative to /workspace so the volume is honoured.
+ENV SNAPSHOT_DIR=/workspace/snapshots
+ENV GOLDEN_DIR=/workspace/golden
+ENV GRAPH_DIR=/workspace/graph
+
+EXPOSE 8000
+
+# mastermind-mcp entrypoint is registered via pyproject.toml [project.scripts]
+ENTRYPOINT ["python", "-m", "mastermind_mcp.server"]

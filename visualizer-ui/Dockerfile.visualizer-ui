@@ -1,0 +1,40 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Dockerfile.visualizer-ui
+# Visualizer 2.x React/Vite frontend (multi-stage build)
+#
+# Stage 1: build — Node 20, installs deps and produces /app/dist
+# Stage 2: serve  — lightweight Node 20-slim + `serve` for static serving
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── Stage 1: build ────────────────────────────────────────────────────────────
+FROM node:20-slim AS builder
+
+WORKDIR /app
+
+# Install dependencies first (better layer caching)
+COPY package.json package-lock.json* ./
+RUN npm ci --prefer-offline
+
+# Copy source and build
+COPY . .
+RUN npm run build
+# dist/ is now at /app/dist
+
+# ── Stage 2: serve ────────────────────────────────────────────────────────────
+FROM node:20-slim AS serve
+
+LABEL maintainer="mastermind-mcp"
+LABEL description="Visualizer UI — static React/Vite app served via `serve`"
+
+# `serve` is a zero-config static file server
+RUN npm install -g serve@14
+
+WORKDIR /app
+
+COPY --from=builder /app/dist ./dist
+
+EXPOSE 5173
+
+# serve on port 5173 to match dev server convention
+# -s = single-page app mode (rewrites 404 → index.html for React Router)
+ENTRYPOINT ["serve", "-s", "dist", "-l", "5173"]

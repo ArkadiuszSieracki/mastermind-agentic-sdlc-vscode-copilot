@@ -7,7 +7,13 @@ import time
 from pathlib import Path
 from typing import Any
 
-_SNAPSHOTS_ROOT = Path(__file__).parent.parent.parent.parent / "snapshots"
+import os
+
+_SNAPSHOTS_ROOT = (
+    Path(os.environ["SNAPSHOT_DIR"])
+    if os.environ.get("SNAPSHOT_DIR")
+    else Path(__file__).parent.parent.parent.parent / "snapshots"
+)
 
 
 def record_snapshot(trace_id: str, snapshot: dict[str, Any]) -> None:

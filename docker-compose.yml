@@ -1,0 +1,96 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# docker-compose.yml
+# Mastermind Agentic SDLC — full stack
+#
+# Three services:
+#   mcp-runtime       → MCP server (port 8000)
+#   visualizer-api    → FastAPI read-only backend      (port 8001)
+#   visualizer-ui     → React/Vite static frontend     (port 5173)
+#
+# Three named volumes (persist across image rebuilds):
+#   mcp_graph         → trace graph data
+#   mcp_snapshots     → JSONL replay snapshots
+#   mcp_golden        → golden regression JSON files
+#
+# Architectural constraint:
+#   Docker is ONLY a launch layer.
+#   Runtime policy, Behaviorist.observe, retry policy, and chunking are
+#   entirely defined in source code and are NOT overridden here.
+# ─────────────────────────────────────────────────────────────────────────────
+services:
+  # ── MCP Runtime ─────────────────────────────────────────────────────────────
+  mcp-runtime:
+    build:
+      context: .
+      dockerfile: Dockerfile.runtime
+    container_name: mastermind-mcp-runtime
+    restart: unless-stopped
+    volumes:
+      - mcp_graph:/workspace/graph
+      - mcp_snapshots:/workspace/snapshots
+      - mcp_golden:/workspace/golden
+    environment:
+      - SNAPSHOT_DIR=/workspace/snapshots
+      - GOLDEN_DIR=/workspace/golden
+      - GRAPH_DIR=/workspace/graph
+      - MCP_TRANSPORT=streamable-http
+      - MCP_HOST=0.0.0.0
+      - MCP_PORT=8000
+      - MCP_STREAMABLE_HTTP_PATH=/mcp
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import mastermind_mcp.server"]
+      interval: 15s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # ── Visualizer API ───────────────────────────────────────────────────────────
+  visualizer-api:
+    build:
+      context: .
+      dockerfile: visualizer-api/Dockerfile.visualizer-api
+    container_name: mastermind-visualizer-api
+    restart: unless-stopped
+    volumes:
+      # Read-only mounts — visualizer never writes to snapshots or golden
+      - mcp_snapshots:/workspace/snapshots:ro
+      - mcp_golden:/workspace/golden:ro
+    environment:
+      - SNAPSHOT_DIR=/workspace/snapshots
+      - GOLDEN_DIR=/workspace/golden
+    ports:
+      - "8001:8001"
+    depends_on:
+      mcp-runtime:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/api/cases"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 8s
+
+  # ── Visualizer UI ────────────────────────────────────────────────────────────
+  visualizer-ui:
+    build:
+      context: visualizer-ui
+      dockerfile: Dockerfile.visualizer-ui
+    container_name: mastermind-visualizer-ui
+    restart: unless-stopped
+    ports:
+      - "5173:5173"
+    depends_on:
+      visualizer-api:
+        condition: service_healthy
+
+# ── Persistent named volumes ──────────────────────────────────────────────────
+# These survive `docker-compose down` (only removed by `docker-compose down -v`)
+volumes:
+  mcp_graph:
+    name: mastermind_mcp_graph
+  mcp_snapshots:
+    name: mastermind_mcp_snapshots
+  mcp_golden:
+    name: mastermind_mcp_golden

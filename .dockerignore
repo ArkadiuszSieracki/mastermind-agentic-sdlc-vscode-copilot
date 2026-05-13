@@ -1,0 +1,24 @@
+# ── Node.js ──────────────────────────────────────────────────────────────────
+visualizer-ui/node_modules
+visualizer-ui/.vite
+visualizer-ui/dist
+visualizer-ui/coverage
+
+# ── Python ────────────────────────────────────────────────────────────────────
+**/__pycache__
+**/*.pyc
+**/*.pyo
+mastermind-mcp/.venv
+mastermind-mcp/.pytest_cache
+mastermind-mcp/htmlcov
+mastermind-mcp/.coverage
+
+# ── Git ───────────────────────────────────────────────────────────────────────
+.git
+.gitignore
+
+# ── Editor / OS ───────────────────────────────────────────────────────────────
+.vscode
+.idea
+**/.DS_Store
+Thumbs.db

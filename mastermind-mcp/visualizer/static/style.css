@@ -1,0 +1,144 @@
+:root {
+  --bg: #f3f6f8;
+  --panel: #ffffff;
+  --ink: #1f2a36;
+  --muted: #6f7b87;
+  --accent: #0f766e;
+  --border: #d7dee4;
+  --danger: #9f1239;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 24px;
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+  color: var(--ink);
+  background:
+    radial-gradient(circle at 0% 0%, #e7f7f5, transparent 35%), var(--bg);
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin-top: 0;
+}
+
+.subtitle {
+  color: var(--muted);
+  margin-bottom: 16px;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 320px 1fr;
+  gap: 16px;
+}
+
+.timeline-pane,
+.details-pane,
+.diff-list {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.timeline-pane {
+  max-height: calc(100vh - 140px);
+  overflow: auto;
+}
+
+.event-button {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fcfefe;
+  padding: 10px;
+  margin-bottom: 8px;
+  cursor: pointer;
+}
+
+.event-button:hover,
+.event-button.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.1);
+}
+
+.stage {
+  display: block;
+  font-weight: 600;
+}
+
+.time {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.event-details {
+  display: none;
+}
+
+.event-details.active {
+  display: block;
+}
+
+pre {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f7fafb;
+  padding: 10px;
+  overflow: auto;
+}
+
+code {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 12px;
+}
+
+.diff-item {
+  margin-bottom: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fffdfd;
+}
+
+.diff-item summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 10px;
+}
+
+.diff-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 10px;
+}
+
+.diff-empty {
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  color: var(--muted);
+}
+
+@media (max-width: 900px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+
+  .timeline-pane {
+    max-height: none;
+  }
+
+  .diff-grid {
+    grid-template-columns: 1fr;
+  }
+}

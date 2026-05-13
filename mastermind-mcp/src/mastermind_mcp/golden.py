@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
-_GOLDEN_ROOT = Path(__file__).parent.parent.parent.parent / "golden"
+_GOLDEN_ROOT = (
+    Path(os.environ["GOLDEN_DIR"])
+    if os.environ.get("GOLDEN_DIR")
+    else Path(__file__).parent.parent.parent.parent / "golden"
+)
 _CASES_FILE = _GOLDEN_ROOT / "cases.json"
 
 

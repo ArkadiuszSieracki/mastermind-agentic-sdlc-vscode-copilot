@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from json import JSONDecodeError
 from pathlib import Path
@@ -46,8 +47,15 @@ from mastermind_mcp.skills import (
 
 SCHEMA_VERSION = "2.0"
 
+MCP_HOST = os.environ.get("MCP_HOST", "127.0.0.1")
+MCP_PORT = int(os.environ.get("MCP_PORT", "8000"))
+MCP_STREAMABLE_HTTP_PATH = os.environ.get("MCP_STREAMABLE_HTTP_PATH", "/mcp")
+
 mcp = FastMCP(
     "mastermind-mcp",
+    host=MCP_HOST,
+    port=MCP_PORT,
+    streamable_http_path=MCP_STREAMABLE_HTTP_PATH,
     instructions=(
         "Mastermind 2.0 deterministic SDLC pipeline with RAG and Behaviorist.\n"
         "Order: diagnose_code -> classify_diagnosis -> preflight_check -> plan_implementation\n"
@@ -424,7 +432,7 @@ async def _execute_skill_by_name(ctx: Context | None, skill_name: str, input_pay
     raise ValueError(f"Unsupported skill_name={skill_name}")
 
 
-@mcp.tool()
+@mcp.tool(description="Diagnose the root cause of an issue from problem context, logs, and optional code snippets.")
 async def diagnose_code(
     ctx: Context,
     problem_description: Annotated[str, Field(description="Human-readable description of the problem")],
@@ -433,6 +441,7 @@ async def diagnose_code(
     trace_id: Annotated[str, Field(description="Trace id for deterministic tracing")] = "",
     schema_version: Annotated[str, Field(description="Schema version")] = SCHEMA_VERSION,
 ) -> str:
+    """Diagnose the root cause of an issue from problem context, logs, and optional code snippets."""
     skill_name = "diagnose"
     trace_id, schema_version = _ensure_meta(trace_id, schema_version)
     input_payload = {
@@ -546,13 +555,14 @@ async def diagnose_code(
     return success_json
 
 
-@mcp.tool()
+@mcp.tool(description="Classify a diagnosis into an action type used by the deterministic SDLC pipeline.")
 async def classify_diagnosis(
     ctx: Context,
     diagnosis_json: Annotated[str, Field(description="JSON output from diagnose_code")],
     trace_id: Annotated[str, Field(description="Trace id for deterministic tracing")] = "",
     schema_version: Annotated[str, Field(description="Schema version")] = SCHEMA_VERSION,
 ) -> str:
+    """Classify a diagnosis into an action type used by the deterministic SDLC pipeline."""
     skill_name = "classify"
     trace_id, schema_version = _ensure_meta(trace_id, schema_version)
 
@@ -653,13 +663,14 @@ async def classify_diagnosis(
     return success_json
 
 
-@mcp.tool()
+@mcp.tool(description="Compute preflight safety and policy rules for a proposed action and touched files.")
 def preflight_check(
     action_type: Annotated[str, Field(description="ActionType from classify_diagnosis")],
     touched_files: Annotated[list[str], Field(description="List of touched files")],
     trace_id: Annotated[str, Field(description="Trace id for deterministic tracing")] = "",
     schema_version: Annotated[str, Field(description="Schema version")] = SCHEMA_VERSION,
 ) -> str:
+    """Compute preflight safety and policy rules for a proposed action and touched files."""
     skill_name = "preflight"
     trace_id, schema_version = _ensure_meta(trace_id, schema_version)
     input_payload = {
@@ -719,7 +730,7 @@ def preflight_check(
     return success_json
 
 
-@mcp.tool()
+@mcp.tool(description="Produce an implementation plan from diagnosis and preflight rules.")
 async def plan_implementation(
     ctx: Context,
     diagnosis_json: Annotated[str, Field(description="JSON output from diagnose_code")],
@@ -727,6 +738,7 @@ async def plan_implementation(
     trace_id: Annotated[str, Field(description="Trace id for deterministic tracing")] = "",
     schema_version: Annotated[str, Field(description="Schema version")] = SCHEMA_VERSION,
 ) -> str:
+    """Produce an implementation plan from diagnosis and preflight rules."""
     skill_name = "plan"
     trace_id, schema_version = _ensure_meta(trace_id, schema_version)
 
@@ -834,7 +846,7 @@ async def plan_implementation(
     return success_json
 
 
-@mcp.tool()
+@mcp.tool(description="Generate a patch for a single plan step while honoring preflight rules.")
 async def implement_plan_step(
     ctx: Context,
     step_json: Annotated[str, Field(description="Single PlanStep JSON from plan_implementation")],
@@ -843,6 +855,7 @@ async def implement_plan_step(
     trace_id: Annotated[str, Field(description="Trace id for deterministic tracing")] = "",
     schema_version: Annotated[str, Field(description="Schema version")] = SCHEMA_VERSION,
 ) -> str:
+    """Generate a patch for a single plan step while honoring preflight rules."""
     skill_name = "implement_step"
     trace_id, schema_version = _ensure_meta(trace_id, schema_version)
 
@@ -953,7 +966,7 @@ async def implement_plan_step(
     return success_json
 
 
-@mcp.tool()
+@mcp.tool(description="Review a candidate patch against deterministic checks and policy constraints.")
 async def review_patch(
     ctx: Context,
     patch: Annotated[str, Field(description="Unified diff patch from implement_plan_step")],
@@ -961,6 +974,7 @@ async def review_patch(
     trace_id: Annotated[str, Field(description="Trace id for deterministic tracing")] = "",
     schema_version: Annotated[str, Field(description="Schema version")] = SCHEMA_VERSION,
 ) -> str:
+    """Review a candidate patch against deterministic checks and policy constraints."""
     from mastermind_mcp.schemas import ReviewResult
 
     skill_name = "review"
@@ -1088,7 +1102,7 @@ async def review_patch(
     return success_json
 
 
-@mcp.tool()
+@mcp.tool(description="Finalize the approved patch output and update documentation context.")
 async def finalize_output(
     ctx: Context,
     patch: Annotated[str, Field(description="Approved patch from review_patch")],
@@ -1096,6 +1110,7 @@ async def finalize_output(
     trace_id: Annotated[str, Field(description="Trace id for deterministic tracing")] = "",
     schema_version: Annotated[str, Field(description="Schema version")] = SCHEMA_VERSION,
 ) -> str:
+    """Finalize the approved patch output and update documentation context."""
     skill_name = "finalize"
     trace_id, schema_version = _ensure_meta(trace_id, schema_version)
     input_payload = {"patch_length": len(patch), "trace_id": trace_id, "schema_version": schema_version}
@@ -1185,30 +1200,33 @@ async def finalize_output(
     return success_json
 
 
-@mcp.tool()
+@mcp.tool(description="Replay a trace deterministically from stored snapshots without calling the LLM.")
 def replay_trace(
     trace_id: Annotated[str, Field(description="Trace id to replay deterministically")],
 ) -> str:
+    """Replay a trace deterministically from stored snapshots without calling the LLM."""
     replay = replay_trace_impl(trace_id)
     return json.dumps(replay, indent=2, ensure_ascii=False)
 
 
-@mcp.tool()
+@mcp.tool(description="Compare two trace timelines and report deterministic output differences.")
 def diff_traces(
     trace_id_a: Annotated[str, Field(description="First trace id")],
     trace_id_b: Annotated[str, Field(description="Second trace id")],
 ) -> str:
+    """Compare two trace timelines and report deterministic output differences."""
     diff = diff_traces_impl(trace_id_a, trace_id_b)
     return json.dumps(diff, indent=2, ensure_ascii=False)
 
 
-@mcp.tool()
+@mcp.tool(description="Execute a skill, replay the trace, and save final output as a golden case.")
 async def generate_golden(
     ctx: Context,
     skill_name: Annotated[str, Field(description="Skill name to execute")],
     input_json: Annotated[str, Field(description="Skill input JSON")],
     case_name: Annotated[str, Field(description="Golden case name")],
 ) -> str:
+    """Execute a skill, replay the trace, and save final output as a golden case."""
     canonical = _normalize_skill_name(skill_name)
     input_payload = json.loads(input_json)
     if not isinstance(input_payload, dict):
@@ -1245,13 +1263,14 @@ async def generate_golden(
     )
 
 
-@mcp.tool()
+@mcp.tool(description="Execute a skill and compare replayed final output with an existing golden case.")
 async def check_golden(
     ctx: Context,
     skill_name: Annotated[str, Field(description="Skill name to execute")],
     input_json: Annotated[str, Field(description="Skill input JSON")],
     case_name: Annotated[str, Field(description="Golden case name")],
 ) -> str:
+    """Execute a skill and compare replayed final output with an existing golden case."""
     canonical = _normalize_skill_name(skill_name)
     input_payload = json.loads(input_json)
     if not isinstance(input_payload, dict):
@@ -1278,23 +1297,25 @@ async def check_golden(
     )
 
 
-@mcp.tool()
+@mcp.tool(description="Ingest content into the RAG store under a selected topic with optional metadata.")
 def rag_ingest(
     topic: Annotated[str, Field(description="Topic: code | logs | history | docs | plans | preflight")],
     content: Annotated[str, Field(description="Content to store")],
     metadata_json: Annotated[str, Field(description="Metadata JSON. For code include path") ] = "{}",
 ) -> str:
+    """Ingest content into the RAG store under a selected topic with optional metadata."""
     metadata = json.loads(metadata_json)
     _rag.ingest(topic, content, metadata, chunking=ChunkingConfig())
     return json.dumps({"status": "ingested", "topic": topic, "chars": len(content)}, ensure_ascii=False)
 
 
-@mcp.tool()
+@mcp.tool(description="Query the RAG store by topic and filters and return the most relevant chunks.")
 def rag_query(
     topic: Annotated[str, Field(description="Topic to query")],
     filters_json: Annotated[str, Field(description="JSON filters: {keywords, path, problem}")] = "{}",
     k: Annotated[int, Field(description="Max results", ge=1, le=20)] = 5,
 ) -> str:
+    """Query the RAG store by topic and filters and return the most relevant chunks."""
     filters = json.loads(filters_json)
     chunks = _rag.query(topic, filters, k)
     return json.dumps(
@@ -1304,35 +1325,39 @@ def rag_query(
     )
 
 
-@mcp.tool()
+@mcp.tool(description="Return current Behaviorist overrides for prompts, chunking, and rules.")
 def behaviorist_get_overrides() -> str:
+    """Return current Behaviorist overrides for prompts, chunking, and preflight rules."""
     return json.dumps(_behaviorist.get_current_overrides(), indent=2, ensure_ascii=False)
 
 
-@mcp.tool()
+@mcp.tool(description="Override the system prompt used by a selected skill.")
 def behaviorist_update_prompt(
     skill_name: Annotated[str, Field(description="Skill name to override SYSTEM prompt for")],
     new_system_prompt: Annotated[str, Field(description="New SYSTEM prompt text")],
 ) -> str:
+    """Override the system prompt used by a selected skill."""
     _behaviorist.update_prompt(skill_name, new_system_prompt)
     return json.dumps({"status": "updated", "skill": skill_name, "target": "system_prompt"})
 
 
-@mcp.tool()
+@mcp.tool(description="Append a suffix to the system prompt for a selected skill.")
 def behaviorist_add_prompt_suffix(
     skill_name: Annotated[str, Field(description="Skill name")],
     suffix: Annotated[str, Field(description="Suffix appended to SYSTEM prompt")],
 ) -> str:
+    """Append a suffix to the system prompt for a selected skill."""
     _behaviorist.add_prompt_suffix(skill_name, suffix)
     return json.dumps({"status": "suffix_added", "skill": skill_name, "target": "system_prompt"})
 
 
-@mcp.tool()
+@mcp.tool(description="Update Behaviorist chunking settings for a selected skill.")
 def behaviorist_update_chunking(
     skill_name: Annotated[str, Field(description="Skill name")],
     max_chunk_size: Annotated[int, Field(description="Max lines per chunk", ge=10, le=500)],
     overlap: Annotated[int, Field(description="Overlap lines", ge=0, le=50)],
 ) -> str:
+    """Update Behaviorist chunking settings for a selected skill."""
     _behaviorist.update_chunking(skill_name, max_chunk_size, overlap)
     return json.dumps(
         {
@@ -1344,38 +1369,42 @@ def behaviorist_update_chunking(
     )
 
 
-@mcp.tool()
+@mcp.tool(description="Patch preflight rule whitelist/blacklist behavior for a selected action type.")
 def behaviorist_patch_preflight_rules(
     action_type: Annotated[str, Field(description="ActionType")],
     patches_json: Annotated[str, Field(description="Patch dict JSON")],
 ) -> str:
+    """Patch preflight rule behavior for a selected action type."""
     patches = json.loads(patches_json)
     _behaviorist.patch_preflight_rules(action_type, patches)
     return json.dumps({"status": "rules_patched", "action_type": action_type}, ensure_ascii=False)
 
 
-@mcp.tool()
+@mcp.tool(description="Reset Behaviorist overrides for one skill or all skills.")
 def behaviorist_reset(
     skill_name: Annotated[str, Field(description="Skill name (empty resets all)")] = "",
 ) -> str:
+    """Reset Behaviorist overrides for one skill or all skills."""
     _behaviorist.reset_overrides(skill_name or None)
     return json.dumps({"status": "reset", "scope": skill_name or "all"})
 
 
-@mcp.tool()
+@mcp.tool(description="Return recent Behaviorist observation logs.")
 def get_behavior_logs(
     n: Annotated[int, Field(description="Number of entries", ge=1, le=200)] = 20,
 ) -> str:
+    """Return recent Behaviorist observation logs."""
     return json.dumps(_behaviorist.get_recent_logs(n), indent=2, ensure_ascii=False)
 
 
-@mcp.tool()
+@mcp.tool(description="Analyze a Behaviorist observation event from input/output payloads.")
 def behaviorist_analyze(
     skill_name: Annotated[str, Field(description="Skill name")],
     input_json: Annotated[str, Field(description="Input JSON")],
     output_json: Annotated[str, Field(description="Output JSON")],
     event_type: Annotated[str, Field(description="Event type")] = "success",
 ) -> str:
+    """Analyze a Behaviorist observation event from input and output payloads."""
     report = _behaviorist.observe(
         skill_name,
         json.loads(input_json),
@@ -1386,7 +1415,12 @@ def behaviorist_analyze(
 
 
 def main() -> None:
-    mcp.run()
+    transport = os.environ.get("MCP_TRANSPORT", "stdio")
+    mount_path = os.environ.get("MCP_MOUNT_PATH")
+    if mount_path:
+        mcp.run(transport=transport, mount_path=mount_path)
+    else:
+        mcp.run(transport=transport)
 
 
 if __name__ == "__main__":

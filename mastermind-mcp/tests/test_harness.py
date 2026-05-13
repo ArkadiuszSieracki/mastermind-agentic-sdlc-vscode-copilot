@@ -1185,3 +1185,128 @@ def test_generate_and_save_golden_to_workspace(tmp_path: Path):
         replay._SNAPSHOTS_ROOT = original_snapshots_root
         golden._GOLDEN_ROOT = original_golden_root
         golden._CASES_FILE = original_cases_file
+
+
+def test_timeline_loads_correctly(patched_server, schema_version: str):
+    """Test 14: Timeline loader reads and sorts snapshot events."""
+    from visualizer.timeline import load_timeline
+
+    trace = "trace-timeline-14"
+    valid_json = json.dumps(
+        {
+            "reproduction": "r",
+            "location": "core.py:1",
+            "analysis": "a",
+            "variants": [
+                {"name": "A", "description": "safe"},
+                {"name": "B", "description": "fast"},
+            ],
+            "touched_files": ["core.py"],
+        }
+    )
+
+    _run(
+        server.diagnose_code(
+            ctx=StubLLM([valid_json]),
+            problem_description="timeline test",
+            logs="none",
+            code_chunks=[],
+            trace_id=trace,
+            schema_version=schema_version,
+        )
+    )
+
+    timeline = load_timeline(trace)
+    assert timeline.trace_id == trace
+    assert timeline.skill_name == "diagnose"
+    assert len(timeline.events) >= 6
+    assert timeline.events[0].stage.startswith("snapshot_")
+
+
+def test_diff_timelines_detects_differences(patched_server, schema_version: str):
+    """Test 15: Timeline diff detects behavior differences across traces."""
+    from visualizer.diff_view import diff_timelines
+    from visualizer.timeline import load_timeline
+
+    trace_a = "trace-diff-15-a"
+    trace_b = "trace-diff-15-b"
+
+    json_a = json.dumps(
+        {
+            "reproduction": "path a",
+            "location": "a.py:1",
+            "analysis": "analysis a",
+            "variants": [{"name": "A", "description": "d"}],
+            "touched_files": ["a.py"],
+        }
+    )
+    json_b = json.dumps(
+        {
+            "reproduction": "path b",
+            "location": "b.py:1",
+            "analysis": "analysis b",
+            "variants": [{"name": "B", "description": "d"}],
+            "touched_files": ["b.py"],
+        }
+    )
+
+    _run(
+        server.diagnose_code(
+            ctx=StubLLM([json_a]),
+            problem_description="diff case",
+            logs="l1",
+            code_chunks=[],
+            trace_id=trace_a,
+            schema_version=schema_version,
+        )
+    )
+    _run(
+        server.diagnose_code(
+            ctx=StubLLM([json_b]),
+            problem_description="diff case",
+            logs="l2",
+            code_chunks=[],
+            trace_id=trace_b,
+            schema_version=schema_version,
+        )
+    )
+
+    timeline_a = load_timeline(trace_a)
+    timeline_b = load_timeline(trace_b)
+    diff = diff_timelines(timeline_a, timeline_b)
+
+    assert diff["same"] is False
+    assert diff["differences"] != []
+
+
+def test_html_renderer_produces_valid_output(patched_server, schema_version: str):
+    """Test 16: HTML renderer returns complete HTML markup."""
+    from visualizer.html_renderer import render_timeline
+    from visualizer.timeline import load_timeline
+
+    trace = "trace-html-16"
+    valid_json = json.dumps(
+        {
+            "reproduction": "render html",
+            "location": "render.py:3",
+            "analysis": "stable",
+            "variants": [{"name": "A", "description": "d"}],
+            "touched_files": ["render.py"],
+        }
+    )
+
+    _run(
+        server.diagnose_code(
+            ctx=StubLLM([valid_json]),
+            problem_description="html",
+            logs="none",
+            code_chunks=[],
+            trace_id=trace,
+            schema_version=schema_version,
+        )
+    )
+
+    timeline = load_timeline(trace)
+    html_output = render_timeline(timeline)
+    assert "<html" in html_output.lower()
+    assert "snapshot_input" in html_output

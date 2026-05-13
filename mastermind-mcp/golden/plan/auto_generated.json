@@ -1,0 +1,18 @@
+{
+  "steps": [
+    {
+      "id": 1,
+      "title": "Add null guard in login validation",
+      "files": [
+        "auth/login.py"
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Add regression test for edge case",
+      "files": [
+        "tests/auth_test.py"
+      ]
+    }
+  ]
+}

@@ -6,3 +6,7 @@ snapshots/
 behabehavior_logs.jsonl
 # Optional
 *.jsonl
+/visualizer-ui/node_modules/.bin
+/visualizer-ui/node_modules/
+/visualizer-api/models/__pycache__
+__pycache__

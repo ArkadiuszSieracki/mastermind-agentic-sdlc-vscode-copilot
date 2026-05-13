@@ -1,0 +1,43 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Dockerfile.visualizer-api
+# Visualizer 2.x FastAPI backend
+#
+# Read-only observability layer.
+# Mounts /workspace/snapshots and /workspace/golden from shared volumes.
+# Does NOT modify runtime policy, Behaviorist.observe, retry, or chunking.
+# ─────────────────────────────────────────────────────────────────────────────
+FROM python:3.11-slim
+
+LABEL maintainer="mastermind-mcp"
+LABEL description="Visualizer API — FastAPI read-only observability backend"
+
+# ── System packages ──────────────────────────────────────────────────────────
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# ── Python env ───────────────────────────────────────────────────────────────
+WORKDIR /app
+
+COPY visualizer-api/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY visualizer-api/ .
+# ── mastermind_mcp package (read-only access to golden/replay helpers) ────────
+COPY mastermind-mcp/src/mastermind_mcp /app/mastermind_mcp
+
+# ── Workspace mount points ────────────────────────────────────────────────────
+RUN mkdir -p /workspace/snapshots /workspace/golden
+
+VOLUME ["/workspace/snapshots", "/workspace/golden"]
+
+ENV SNAPSHOT_DIR=/workspace/snapshots
+ENV GOLDEN_DIR=/workspace/golden
+
+EXPOSE 8001
+
+# Health-check so compose knows when API is ready
+HEALTHCHECK --interval=10s --timeout=5s --start-period=5s --retries=3 \
+    CMD curl -f http://localhost:8001/api/cases || exit 1
+
+ENTRYPOINT ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8001"]

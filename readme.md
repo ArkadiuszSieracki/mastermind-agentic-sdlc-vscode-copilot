@@ -272,6 +272,418 @@ When a regression appears:
 3. Use diff_traces(old_trace, new_trace) to isolate changed prompt/context/output fields.
 4. Fix issue and re-run regression suite.
 
+## Timeline Visualizer (Snapshot-Based)
+
+Timeline Visualizer is an observational layer built on top of replay snapshots.
+It does not modify runtime semantics (retry policy, Behaviorist.observe, or chunking).
+
+### Module Layout
+
+```text
+mastermind-mcp/visualizer/
+   __init__.py
+   timeline.py
+   diff_view.py
+   html_renderer.py
+   view.py
+   diff.py
+   static/
+      style.css
+      script.js
+```
+
+### View One Trace Timeline
+
+From `mastermind-mcp` directory:
+
+```bash
+python -m visualizer.view <trace_id>
+```
+
+This command:
+
+1. Loads snapshots from `snapshots/<skill>/<trace_id>.jsonl`.
+2. Builds sorted timeline events.
+3. Renders HTML timeline with collapsible stages and JSON details.
+4. Saves output to `visualizer/output/<trace_id>.html`.
+5. Opens the file in browser.
+
+### Compare Two Traces
+
+```bash
+python -m visualizer.diff <trace_id_a> <trace_id_b>
+```
+
+This command:
+
+1. Loads both timelines from snapshot files.
+2. Compares replay-relevant fields:
+   - system prompt
+   - user prompt
+   - RAG context
+   - Behaviorist overrides
+   - raw LLM response
+   - parsed JSON
+   - final output
+3. Renders side-by-side HTML diff.
+4. Saves output to `visualizer/output/diff-<trace_id_a>-<trace_id_b>.html`.
+5. Opens the file in browser.
+
+### Debugging Regressions with Visualizer
+
+Recommended workflow:
+
+1. Detect mismatch with `check_golden` or `run_regression.py`.
+2. Open both timelines with visualizer (`view` or `diff`).
+3. Locate first stage where behavior diverges.
+4. Confirm with `diff_traces(trace_id_a, trace_id_b)`.
+5. Fix and re-run golden regression checks.
+
+## Visualizer 2.0 + 2.1 (React + FastAPI)
+
+Visualizer 2.0/2.1 is a **read-only** observability layer for timeline, diff, golden regression, and behavior heatmap analysis.
+It reads only existing snapshot/replay/golden artifacts and **never** alters runtime policy, `Behaviorist.observe` semantics, or chunking behavior.
+
+### Project Structure
+
+```text
+visualizer-api/
+   main.py                  # FastAPI app, router wiring (base + /api prefix)
+   requirements.txt
+   api/
+      timeline.py           # GET /api/timeline/{trace_id}
+      diff.py               # GET /api/diff/{trace_id_a}/{trace_id_b}
+      golden.py             # GET /api/golden   (2.0 Golden integration)
+      behavior.py           # GET /api/behavior/{trace_id}  (2.1 Heatmap)
+   models/
+      timeline.py
+      diff.py
+
+visualizer-ui/
+   package.json
+   vite.config.js           # proxy /api → http://localhost:8001
+   src/
+      api/
+         timeline.js        # fetchTimeline(traceId)
+         diff.js            # fetchDiff(a, b)
+         golden.js          # fetchGolden()
+         behavior.js        # fetchBehavior(traceId)
+      components/
+         TimelineView.jsx   # sorted event list, click-to-select, external jump
+         EventDetails.jsx
+         DiffView.jsx
+         Heatmap.jsx        # stage × event_type matrix (2.1)
+         RetryChart.jsx
+         ChunkingChart.jsx
+      pages/
+         TimelinePage.jsx   # /timeline/:trace_id  — includes heatmap panel
+         DiffPage.jsx       # /diff/:a/:b
+         GoldenCasesPage.jsx  # /golden  (2.0 integration)
+      styles/
+         timeline.css
+         diff.css
+      App.jsx
+      main.jsx
+```
+
+---
+
+### Prerequisites
+
+| Tool    | Version |
+| ------- | ------- |
+| Python  | ≥ 3.10  |
+| Node.js | ≥ 18    |
+| npm     | ≥ 9     |
+
+---
+
+### 1. Start the Backend (FastAPI)
+
+```bash
+cd visualizer-api
+pip install -r requirements.txt
+uvicorn main:app --reload --port 8001
+```
+
+Confirm it's running:
+
+```bash
+curl http://localhost:8001/api/cases
+# → [{"skill": "diagnose", "trace_id": "abc123", ...}, ...]
+```
+
+**All backend endpoints:**
+
+| Method | URL                                   | Description                               |
+| ------ | ------------------------------------- | ----------------------------------------- |
+| `GET`  | `/api/cases`                          | List all available trace cases            |
+| `GET`  | `/api/timeline/{trace_id}`            | Full event timeline for one trace         |
+| `GET`  | `/api/diff/{trace_id_a}/{trace_id_b}` | Field-level diff between two traces       |
+| `GET`  | `/api/golden`                         | All golden regression cases with metadata |
+| `GET`  | `/api/behavior/{trace_id}`            | Behavior observe events for heatmap       |
+
+---
+
+### 2. Start the Frontend (React + Vite)
+
+```bash
+cd visualizer-ui
+npm install
+npm run dev
+```
+
+The dev server starts at **http://localhost:5173**. All `/api/*` requests are proxied to `http://localhost:8001`.
+
+---
+
+### 3. Run Tests
+
+#### Backend API tests (pytest)
+
+```bash
+cd mastermind-mcp
+.\.venv\Scripts\python -m pytest tests/test_visualizer_api.py -v
+```
+
+Expected output:
+
+```
+PASSED tests/test_visualizer_api.py::test_fastapi_timeline_endpoint_returns_events
+PASSED tests/test_visualizer_api.py::test_fastapi_diff_endpoint_returns_differences
+PASSED tests/test_visualizer_api.py::test_fastapi_golden_endpoint_returns_case_rows
+PASSED tests/test_visualizer_api.py::test_fastapi_behavior_endpoint_returns_event_types
+4 passed
+```
+
+#### Frontend UI tests (vitest)
+
+```bash
+cd visualizer-ui
+npm run test
+```
+
+Expected output:
+
+```
+✓ src/components/TimelineView.test.jsx
+✓ src/pages/GoldenCasesPage.test.jsx
+✓ src/components/Heatmap.test.jsx
+3 passed
+```
+
+---
+
+### 4. Using the UI
+
+#### Timeline View — `/timeline/:trace_id`
+
+Shows all pipeline events for one trace in chronological order.
+
+**Example URL:**
+
+```
+http://localhost:5173/timeline/abc123
+```
+
+**What you see:**
+
+- List of events sorted by timestamp (pre_skill, rag_retrieval, sampling, parse, validate, observe, etc.)
+- Click any event → `EventDetails` panel opens on the right with full JSON payload
+- **Heatmap panel** (Visualizer 2.1) appears below the timeline:
+  - Axes: stage (rows) × event_type (columns)
+  - Cell color intensity = number of occurrences (white → deep red)
+  - Hover over a cell → tooltip shows `stage / event_type / count`
+  - Click a cell → jumps to the corresponding event in the timeline list above
+
+**Example — navigate directly to a trace from CLI:**
+
+```bash
+# Get all traces from backend
+curl http://localhost:8001/api/cases | python -m json.tool
+# Copy a trace_id, e.g. "abc123", then open:
+# http://localhost:5173/timeline/abc123
+```
+
+---
+
+#### Diff View — `/diff/:trace_id_a/:trace_id_b`
+
+Side-by-side comparison of two traces.
+
+**Example URL:**
+
+```
+http://localhost:5173/diff/abc123/def456
+```
+
+**What you see:**
+
+- Replay-relevant fields shown in two columns (A vs B)
+- Changed fields highlighted
+- Fields compared: `system_prompt`, `user_prompt`, `rag_context`, `behaviorist_overrides`, `raw_llm_response`, `parsed_json`, `final_output`
+
+**Example — compare a known-good trace with a suspect one:**
+
+```bash
+curl http://localhost:8001/api/diff/abc123/def456 | python -m json.tool
+# → {"same": false, "differences": [{"field": "system_prompt", "a": "...", "b": "..."}]}
+```
+
+---
+
+#### Golden Cases View — `/golden`
+
+Browse all golden regression cases in one table.
+
+**URL:**
+
+```
+http://localhost:5173/golden
+```
+
+**What you see:**
+
+| Skill    | Case          | Trace  | Timeline | Diff     |
+| -------- | ------------- | ------ | -------- | -------- |
+| diagnose | login_failure | abc123 | [View →] | [Diff →] |
+| plan     | add_button    | def456 | [View →] | [Diff →] |
+
+- **Timeline** link → opens `/timeline/:trace_id` for that golden trace
+- **Diff** link → opens `/diff/:golden_trace/:latest_trace` (useful during regression debugging)
+
+**Backend endpoint example:**
+
+```bash
+curl http://localhost:8001/api/golden | python -m json.tool
+```
+
+Expected shape:
+
+```json
+[
+  {
+    "skill": "diagnose",
+    "case": "login_failure",
+    "trace_id": "abc123",
+    "input": {
+      "problem_description": "...",
+      "logs": "...",
+      "code_chunks": "..."
+    }
+  },
+  {
+    "skill": "plan",
+    "case": "add_button",
+    "trace_id": "def456",
+    "input": { "diagnosis": "...", "rules": {} }
+  }
+]
+```
+
+---
+
+#### Behavior Heatmap — embedded in `/timeline/:trace_id`
+
+The heatmap is automatically loaded on the `TimelinePage` when viewing any trace.
+
+**Backend endpoint example:**
+
+```bash
+curl http://localhost:8001/api/behavior/abc123 | python -m json.tool
+```
+
+Expected shape:
+
+```json
+[
+  {
+    "stage": "pre_skill",
+    "event_type": "success",
+    "timestamp": "2026-05-09T10:00:01Z"
+  },
+  {
+    "stage": "sampling",
+    "event_type": "sampling_error",
+    "timestamp": "2026-05-09T10:00:03Z"
+  },
+  {
+    "stage": "sampling",
+    "event_type": "parse_error",
+    "timestamp": "2026-05-09T10:00:05Z"
+  },
+  {
+    "stage": "validate",
+    "event_type": "success",
+    "timestamp": "2026-05-09T10:00:07Z"
+  }
+]
+```
+
+The heatmap aggregates these events into a **stage × event_type** intensity matrix and renders it inline on the timeline page.
+
+---
+
+### 5. Complete "Start Everything" Quickstart
+
+Open two terminals:
+
+**Terminal 1 — Backend:**
+
+```bash
+cd mastermind-mcp
+.\.venv\Scripts\Activate.ps1          # Windows PowerShell
+cd ..\visualizer-api
+uvicorn main:app --reload --port 8001
+```
+
+**Terminal 2 — Frontend:**
+
+```bash
+cd visualizer-ui
+npm run dev
+```
+
+Then open **http://localhost:5173** in a browser.
+
+From the root `/` (Cases list), pick a trace and navigate to:
+
+- `/timeline/:trace_id` — inspect pipeline events + behavior heatmap
+- `/diff/:a/:b` — compare two traces
+- `/golden` — browse all regression baselines
+
+---
+
+### 6. Regression Debug Workflow (end-to-end example)
+
+```bash
+# Step 1: Run golden regression suite
+cd mastermind-mcp
+python run_regression.py
+# → [FAIL] diagnose/login_failure
+#      differences: [{"field": "final_output.variants", ...}]
+
+# Step 2: Get the failing trace_id from the run log, e.g. "new_trace_xyz"
+
+# Step 3: Open the golden trace and the failing trace side by side
+# http://localhost:5173/diff/abc123/new_trace_xyz
+
+# Step 4: Heatmap will show if sampling_error rate increased
+# http://localhost:5173/timeline/new_trace_xyz
+# → click red heatmap cell "sampling × sampling_error"
+# → jumps to the exact event in the timeline
+
+# Step 5: Confirm diff via CLI
+curl http://localhost:8001/api/diff/abc123/new_trace_xyz
+
+# Step 6: Fix root cause, regenerate golden
+python -c "from mastermind_mcp.golden import generate_golden; ..."
+python run_regression.py
+# → [OK] diagnose/login_failure
+```
+
+---
+
 ### Dependencies
 
 Test harness requires:
@@ -284,6 +696,155 @@ Or install optional test dependencies:
 
 ```bash
 pip install -e ".[test]"
+```
+
+---
+
+## Docker Setup (Visualizer 2.x + MCP Runtime)
+
+Docker is **exclusively a launch layer**.
+Runtime policy, `Behaviorist.observe`, retry policy, and chunking are defined entirely in source code and are not overridden by Docker configuration.
+
+### Files
+
+| File                        | Location          | Purpose                             |
+| --------------------------- | ----------------- | ----------------------------------- |
+| `Dockerfile.runtime`        | repo root         | MCP runtime                         |
+| `Dockerfile.visualizer-api` | `visualizer-api/` | FastAPI read-only backend           |
+| `Dockerfile.visualizer-ui`  | `visualizer-ui/`  | React/Vite multi-stage static build |
+| `docker-compose.yml`        | repo root         | Orchestration + persistent volumes  |
+
+### Persistent Volumes
+
+Three named Docker volumes survive image rebuilds and `docker-compose down` (only removed with `docker-compose down -v`):
+
+| Volume                     | Mount                  | Contains                     |
+| -------------------------- | ---------------------- | ---------------------------- |
+| `mastermind_mcp_graph`     | `/workspace/graph`     | Trace graph data             |
+| `mastermind_mcp_snapshots` | `/workspace/snapshots` | JSONL replay snapshots       |
+| `mastermind_mcp_golden`    | `/workspace/golden`    | Golden regression JSON files |
+
+The visualizer-api mounts snapshots and golden as **read-only** (`:ro`), enforcing the observability-only constraint.
+
+### Build & Start
+
+```bash
+# Build all three images
+docker-compose build
+
+# Start the full stack (detached)
+docker-compose up -d
+
+# Follow logs
+docker-compose logs -f
+
+# Stop (volumes preserved)
+docker-compose down
+
+# Stop AND remove volumes (destructive — wipes snapshots/golden/graph)
+docker-compose down -v
+```
+
+After startup:
+
+| Service        | URL                       |
+| -------------- | ------------------------- |
+| MCP Runtime    | http://localhost:8000     |
+| Visualizer API | http://localhost:8001/api |
+| Visualizer UI  | http://localhost:5173     |
+
+### Rebuild a Single Service
+
+```bash
+# Rebuild only the UI (e.g. after React changes)
+docker-compose build visualizer-ui
+docker-compose up -d --no-deps visualizer-ui
+
+# Rebuild only the API
+docker-compose build visualizer-api
+docker-compose up -d --no-deps visualizer-api
+```
+
+---
+
+### Podman (alternative to Docker Compose)
+
+If you prefer Podman, recent Podman releases include a `compose` command compatible with `docker-compose.yml`.
+
+Prerequisite: Podman v4+ (or install `podman-compose` on older Podman).
+
+Build and run with Podman Compose:
+
+```bash
+cd C:\Repos\mastermind-agentic-sdlc-vscode-copilot
+podman compose build
+podman compose up -d
+```
+
+Quick checks:
+
+```bash
+podman ps
+podman compose ps
+podman logs -f mastermind-visualizer-api
+podman exec -it mastermind-mcp-runtime -- python -c "import mastermind_mcp.server; print('OK')"
+```
+
+Rebuild a single service with Podman Compose:
+
+```bash
+podman compose build visualizer-ui
+podman compose up -d --no-deps visualizer-ui
+```
+
+Notes:
+
+- If your Podman does not provide `podman compose`, install the standalone `podman-compose` (Python) or use the `podman-docker` compatibility layer and the `docker compose` CLI.
+- On Windows, use Podman Desktop or run Podman inside WSL2; ports mapped by Podman Desktop are reachable on `localhost`.
+- Named volumes are managed by Podman (`podman volume ls`, `podman volume inspect <name>`).
+
+### Verify All Services Running
+
+```bash
+# Check health status
+docker-compose ps
+
+# Test MCP runtime import
+docker-compose exec mcp-runtime python -c "import mastermind_mcp.server; print('OK')"
+
+# Test API endpoint
+curl http://localhost:8001/api/cases
+
+# Test UI is serving
+curl -I http://localhost:5173
+```
+
+### Environment Variables
+
+| Variable       | Default                | Description               |
+| -------------- | ---------------------- | ------------------------- |
+| `SNAPSHOT_DIR` | `/workspace/snapshots` | Path to JSONL snapshots   |
+| `GOLDEN_DIR`   | `/workspace/golden`    | Path to golden JSON files |
+| `GRAPH_DIR`    | `/workspace/graph`     | Path to trace graph data  |
+
+### Example: Run Regression Suite Inside Docker
+
+```bash
+# Run golden regression suite against the runtime container
+docker-compose exec mcp-runtime python run_regression.py
+
+# Optional: filter by skill
+docker-compose exec mcp-runtime python run_regression.py --skill diagnose
+```
+
+### Example: Inspect a Snapshot From Inside the Container
+
+```bash
+# List snapshot files
+docker-compose exec mcp-runtime ls /workspace/snapshots/
+
+# Print a trace timeline (JSONL)
+docker-compose exec mcp-runtime cat /workspace/snapshots/diagnose/abc123.jsonl | python -m json.tool
 ```
 
 Zbuduj MCP‑serwer o nazwie mastermind-mcp, który implementuje agentowy pipeline naprawy i rozwoju kodu w 7 krokach.
