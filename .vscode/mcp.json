@@ -1,6 +1,6 @@
 {
   "servers": {
-    "mastermind": {
+    "mastermindV2": {
       "type": "http",
       "url": "http://localhost:8000/mcp"
     }
